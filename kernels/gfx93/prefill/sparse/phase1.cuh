@@ -82,10 +82,12 @@ __device__ void KernelTemplate_B_H_64<D_QK, HAVE_TOPK_LENGTH, IS_TOPK_2048, USE_
 
     const int topk_length_idx = (SPLIT_KV || direct_decode) ? batch_idx * params.s_q + s_q_idx : s_q_idx;
     const int global_topk_length = HAVE_TOPK_LENGTH ? __ldg(params.topk_length + topk_length_idx) : params.topk;
-    const int topk_length = SPLIT_KV ? max(0, min(global_topk_length, split_begin + params.split_partition_size) - split_begin) : global_topk_length;
+    int topk_length = SPLIT_KV ? max(0, min(global_topk_length, split_begin + params.split_partition_size) - split_begin) : global_topk_length;
     const int static_topk = SPLIT_KV ? max(0, min(params.topk, split_begin + params.split_partition_size) - split_begin) : params.topk;
-    const int num_topk_blocks = HAVE_TOPK_LENGTH ? ku::ceil_div(topk_length, (int)B_TOPK) :
+    int num_topk_blocks = HAVE_TOPK_LENGTH ? ku::ceil_div(topk_length, (int)B_TOPK) :
                                 (IS_TOPK_2048 ? 2048 / B_TOPK : ku::ceil_div(static_topk, (int)B_TOPK));
+    const bool do_radix_b64 = (!IS_TOPK_2048 && CACHE_INDICES_IN_LDS && !SPLIT_KV && !DECODE_C_LOAD && D_QK == 512 &&
+                               static_topk > 128 && static_topk <= 1024 && params.s_kv > 16384);
     // TiledMMA tiled_mma = TiledMma{}; 
     // auto thr_mma = tiled_mma.get_thread_slice(tidx);
     flash::Softmax<1> softmax;
@@ -203,10 +205,12 @@ __device__ void KernelTemplate_B_H_64<D_QK, HAVE_TOPK_LENGTH, IS_TOPK_2048, USE_
         }
     };
     if constexpr (IS_TOPK_2048 || CACHE_INDICES_IN_LDS) {
-        buffer_load_lds_indices(0, IS_TOPK_2048 ? 1024 : static_topk);
-        __builtin_amdgcn_sched_barrier(0);
-        asm volatile("s_waitcnt vmcnt(0) \n\t s_barrier\n\t");
-        __builtin_amdgcn_sched_barrier(0);
+        if (!do_radix_b64) {
+            buffer_load_lds_indices(0, IS_TOPK_2048 ? 1024 : static_topk);
+            __builtin_amdgcn_sched_barrier(0);
+            asm volatile("s_waitcnt vmcnt(0) \n\t s_barrier\n\t");
+            __builtin_amdgcn_sched_barrier(0);
+        }
     }
 
     PtrWrapper glob_ptr_k;
@@ -365,6 +369,73 @@ __device__ void KernelTemplate_B_H_64<D_QK, HAVE_TOPK_LENGTH, IS_TOPK_2048, USE_
         int col_offset = col * 8;
         int offset_v = col_offset * 2 + i * 32 * 2;
         q_reg[i].data_128 = __builtin_amdgcn_buffer_load_dwordx4(global_addr_q, row_offset, offset_v, false, false);
+    }
+
+    if constexpr (!IS_TOPK_2048 && CACHE_INDICES_IN_LDS && !SPLIT_KV && !DECODE_C_LOAD && D_QK == 512) {
+        if (do_radix_b64) {
+            // 3-barrier 64-bucket LDS coarse radix partition overlapped with Q HBM loads!
+            // Uses q_lds [0..260B] as scratch histogram; scatters directly into sIndices[0..1023]!
+            uint32_t* sHist = reinterpret_cast<uint32_t*>(q_lds);
+            if (tidx < 64) sHist[tidx] = 0u;
+            __syncthreads();
+
+            const int eff_lim = HAVE_TOPK_LENGTH ? min(topk_length, static_topk) : static_topk;
+            const int kv_bits = (params.s_kv > 1) ? (32 - __clz(params.s_kv - 1)) : 1;
+            const int shift = (kv_bits > 6) ? (kv_bits - 6) : 0;
+
+            int local_idx[4];
+            int local_bkt[4];
+            #pragma unroll
+            for (int p = 0; p < 4; ++p) {
+                const int pos = tidx + (p << 8);
+                int v = -1;
+                int b = -1;
+                if (pos < eff_lim) {
+                    int raw = __ldg(gIndices + pos);
+                    if (raw >= 0 && raw < params.s_kv) {
+                        v = raw;
+                        b = raw >> shift;
+                        if (b > 63) b = 63;
+                        atomicAdd(&sHist[b], 1u);
+                    }
+                }
+                local_idx[p] = v;
+                local_bkt[p] = b;
+            }
+            __syncthreads();
+
+            if (warp_idx == 0) {
+                uint32_t cnt = sHist[lane_idx];
+                uint32_t sum = cnt;
+                #pragma unroll
+                for (int off = 1; off < 64; off <<= 1) {
+                    uint32_t n = __shfl_up(sum, off);
+                    if (lane_idx >= off) sum += n;
+                }
+                sHist[lane_idx] = sum - cnt;
+                if (lane_idx == 63) sHist[64] = sum;
+            }
+            __syncthreads();
+
+            const int valid_count = static_cast<int>(sHist[64]);
+            #pragma unroll
+            for (int p = 0; p < 4; ++p) {
+                const int b = local_bkt[p];
+                if (b >= 0) {
+                    uint32_t dst = atomicAdd(&sHist[b], 1u);
+                    sIndices[dst] = local_idx[p];
+                }
+                const int pos = tidx + (p << 8);
+                if (pos >= valid_count && pos < static_topk) sIndices[pos] = -1;
+            }
+            topk_length = valid_count;
+            num_topk_blocks = valid_count > 0 ? ku::ceil_div(valid_count, (int)B_TOPK) : 0;
+            if (valid_count == 0) {
+                softmax.row_sum(0) = 0.0f;
+                softmax.row_max(0) = -INFINITY;
+            }
+            asm volatile("s_waitcnt vmcnt(0)\n\t" ::: "memory");
+        }
     }
 
     __syncthreads();
@@ -1654,8 +1725,497 @@ void KernelTemplate_B_H_64<D_QK, HAVE_TOPK_LENGTH, IS_TOPK_2048, USE_ATTN_SINK, 
     KU_CHECK_KERNEL_LAUNCH();
 }
 
+
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>
+__device__ void KernelTemplate_KV32_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES>::devfunc(const SparseAttnFwdParams &params) {
+    const int tidx = threadIdx.x;
+    const int warp_idx = __builtin_amdgcn_readfirstlane(tidx / 64);
+    const int lane_idx = tidx % 64;
+    const int s_q_idx = blockIdx.y;
+    const int bidh = blockIdx.x;
+
+    extern __shared__ Element smem[];
+    Element* kv_lds = smem; // 32768 bytes = 16384 bf16
+
+    const index_t row_offset_q = s_q_idx * static_cast<index_t>(params.stride_q_s_q) + bidh * 64 * params.stride_q_h_q;
+    Tensor gQ = make_tensor(make_gmem_ptr(reinterpret_cast<Element *>(params.q) + row_offset_q),
+                            Shape<Int<64>, Int<512>>{}, make_stride(params.stride_q_h_q, _1{}));
+    const int* gIndices = reinterpret_cast<const int *>(params.indices) + s_q_idx * static_cast<index_t>(params.stride_indices_s_q);
+
+    typedef __bf16 __fp16x8_t __attribute__((ext_vector_type(8)));
+    typedef __bf16 __fp16x4_t __attribute__((ext_vector_type(4)));
+    typedef __bf16 __fp16x2_t __attribute__((ext_vector_type(2)));
+    union Bf16_storage {
+        __fp16x8_t data_128;
+        __fp16x4_t data_64[2];
+        __fp16x2_t data_32[4];
+        uint16_t data_array[8];
+    };
+    union Bf16_storage_x4 {
+        __fp16x4_t data_64;
+        __fp16x2_t data_32[2];
+        uint16_t data[4];
+    };
+
+    const int topk_length = HAVE_TOPK_LENGTH ? __ldg(params.topk_length + s_q_idx) : params.topk;
+    const int eff_topk = topk_length < params.topk ? topk_length : params.topk;
+
+    struct PtrWrapper { uint32_t former; uint32_t latter; };
+    PtrWrapper glob_ptr_q;
+    *(uint64_t*)&glob_ptr_q = reinterpret_cast<uint64_t>(gQ.data().get());
+    glob_ptr_q.latter |= ((params.stride_q_h_q * 2) << 16);
+    glob_ptr_q.latter |= 0x40000000;
+    uint32x4_t global_addr_q = {glob_ptr_q.former, glob_ptr_q.latter, 64, 0x00020000};
+
+    PtrWrapper glob_ptr_k;
+    *(uint64_t*)&glob_ptr_k = reinterpret_cast<uint64_t>(params.kv);
+    glob_ptr_k.latter |= ((params.stride_kv_s_kv * 2) << 16);
+    glob_ptr_k.latter |= 0x40000000;
+    uint32x4_t global_addr_k = {glob_ptr_k.former, glob_ptr_k.latter, static_cast<uint32_t>(params.s_kv), 0x00020000};
+
+    // Issue Q[64, 512] register loads FIRST so they overlap with prologue / optional sort
+    Bf16_storage q_reg[16];
+    {
+        const int q_row = (lane_idx % 16) + warp_idx * 16;
+        const int q_col_bytes = (lane_idx / 16) * 16;
+        #pragma unroll
+        for (int i = 0; i < 16; ++i) {
+            q_reg[i].data_128 = __builtin_amdgcn_buffer_load_dwordx4(global_addr_q, q_row, q_col_bytes + i * 64, false, false);
+        }
+    }
+
+    // Producer coordinates: conflict-free swiz(phys_r) = ((phys_r >> 3) & 1) | (((phys_r >> 1) & 1) << 1)
+    const int w_rg = warp_idx >> 1;
+    const int w_half = warp_idx & 1;
+    const int phys_r = lane_idx >> 2;
+    const int logical_r_in_32 = (phys_r ^ ((phys_r >> 2) & 1)) + (w_rg << 4);
+    const int prod_swiz = ((phys_r >> 3) & 1) | (((phys_r >> 1) & 1) << 1);
+    const int k_col_offset_bytes = ((lane_idx & 3) ^ prod_swiz) << 4;
+    const int lds_wave_base = static_cast<int>(reinterpret_cast<size_t>(kv_lds)) + (w_rg << 12) + (w_half << 10);
+
+    // Consumer 1 (QK) coordinates: 0% LDS bank conflict!
+    const int t = lane_idx & 15;
+    const int g = lane_idx >> 4;
+    const int rg = t >> 3;
+    const int rq = t & 3;
+    const int pair_hi = (t >> 2) & 1;
+    const int swiz_col = (g ^ ((rq >> 1) | (pair_hi << 1))) << 3;
+    const int qk_base = (rg << 11) + (rq << 7) + (pair_hi << 6) + swiz_col;
+    Element* const qk_even = kv_lds + qk_base + ((rq & 1) << 5);
+    Element* const qk_odd  = kv_lds + qk_base + (((rq & 1) ^ 1) << 5);
+
+    // Consumer 2 (PV) coordinates: unified for KG=0 and KG=1, 0% LDS bank conflict!
+    const int pv_r = (lane_idx >> 2) ^ ((lane_idx >> 4) & 1);
+    const int pv_g = (lane_idx & 3) ^ ((lane_idx >> 5) & 1) ^ (((lane_idx >> 3) & 1) << 1);
+    const int pv_ptr = static_cast<int>(reinterpret_cast<size_t>(kv_lds + (pv_r << 5) + (pv_g << 3)));
+
+    int valid_count = eff_topk;
+    int my_idx[5];
+    if constexpr (SORT_INDICES) {
+        // 3-barrier 64-bucket LDS coarse radix partition + invalid compaction (overlapped with Q loads!)
+        uint32_t* sHist = reinterpret_cast<uint32_t*>(kv_lds);
+        int* sIdx = reinterpret_cast<int*>(sHist + 128);
+        if (tidx < 64) sHist[tidx] = 0u;
+        __syncthreads();
+
+        const int kv_bits = (params.s_kv > 1) ? (32 - __clz(params.s_kv - 1)) : 1;
+        const int shift = (kv_bits > 6) ? (kv_bits - 6) : 0;
+
+        int local_idx[3];
+        int local_bkt[3];
+        #pragma unroll
+        for (int p = 0; p < 3; ++p) {
+            const int pos = tidx + (p << 8);
+            int v = -1;
+            int b = -1;
+            if (pos < eff_topk) {
+                int raw = __ldg(gIndices + pos);
+                if (raw >= 0 && raw < params.s_kv) {
+                    v = raw;
+                    b = raw >> shift;
+                    if (b > 63) b = 63;
+                    atomicAdd(&sHist[b], 1u);
+                }
+            }
+            local_idx[p] = v;
+            local_bkt[p] = b;
+        }
+        __syncthreads();
+
+        if (warp_idx == 0) {
+            uint32_t cnt = sHist[lane_idx];
+            uint32_t sum = cnt;
+            #pragma unroll
+            for (int off = 1; off < 64; off <<= 1) {
+                uint32_t n = __shfl_up(sum, off);
+                if (lane_idx >= off) sum += n;
+            }
+            sHist[lane_idx] = sum - cnt;
+            if (lane_idx == 63) sHist[64] = sum;
+        }
+        __syncthreads();
+
+        valid_count = static_cast<int>(sHist[64]);
+        #pragma unroll
+        for (int p = 0; p < 3; ++p) {
+            const int b = local_bkt[p];
+            if (b >= 0) {
+                uint32_t dst = atomicAdd(&sHist[b], 1u);
+                sIdx[dst] = local_idx[p];
+            }
+        }
+        __syncthreads();
+
+        const int lane_q = lane_idx & 3;
+        #pragma unroll
+        for (int m = 0; m < 5; ++m) {
+            int pos = ((m * 4 + lane_q) << 5) + logical_r_in_32;
+            my_idx[m] = (pos < valid_count) ? sIdx[pos] : params.s_kv;
+        }
+        __syncthreads();
+    }
+
+    const int num_topk_blocks = valid_count > 0 ? ((valid_count + 31) >> 5) : 0;
+
+    v4f acco_f32[32];
+    #pragma unroll
+    for (int i = 0; i < 32; ++i) {
+        acco_f32[i] = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+
+    auto resolve_kv_row = [&](int block_idx) -> int {
+        if constexpr (SORT_INDICES) {
+            int m = block_idx >> 2;
+            int val = (m == 0) ? my_idx[0] : (m == 1) ? my_idx[1] : (m == 2) ? my_idx[2] : (m == 3) ? my_idx[3] : my_idx[4];
+            int src_lane = (lane_idx & ~3) | (block_idx & 3);
+            return __shfl(val, src_lane);
+        } else {
+            const int pos = (block_idx << 5) + logical_r_in_32;
+            if (pos >= eff_topk) return params.s_kv;
+            int idx = __ldg(gIndices + pos);
+            return (idx >= 0 && idx < params.s_kv) ? idx : params.s_kv;
+        }
+    };
+
+    auto load_kv32 = [&]<int STEP>(int row_offset) {
+        constexpr int panel = STEP >> 1;
+        constexpr int c_pair = STEP & 1;
+        const int k_chunk = (STEP << 1) + w_half;
+        const int ldsAddrPerWave = __builtin_amdgcn_readfirstlane(lds_wave_base + (panel << 13) + (c_pair << 11));
+        typedef uint32_t uint32x2_t __attribute__((ext_vector_type(2)));
+        uint32x2_t index_offset;
+        index_offset[0] = static_cast<uint32_t>(row_offset);
+        index_offset[1] = static_cast<uint32_t>(k_col_offset_bytes);
+        const int offset_s = __builtin_amdgcn_readfirstlane(k_chunk << 6);
+        __builtin_amdgcn_sched_barrier(0);
+        asm volatile(
+            "s_mov_b32 m0, %1 \n\t"
+            "s_nop 0 \n\t"
+            "buffer_load_dwordx4 %0, %2, %3 , idxen offen offset:0, lds \n"
+            :: "v"(index_offset), "s"(ldsAddrPerWave), "s"(global_addr_k), "s"(offset_s)
+            : "memory"
+        );
+        __builtin_amdgcn_sched_barrier(0);
+    };
+
+    auto float2bf16 = [](float s) -> uint16_t {
+        uint32_t x32 = reinterpret_cast<uint32_t const &>(s);
+        #ifndef FLASH_MLA_BF16_TYPE
+        #define FLASH_MLA_BF16_TYPE 0
+        #endif
+        #if FLASH_MLA_BF16_TYPE == 1
+        x32 += 0x8000u;
+        #endif
+        return uint16_t(x32 >> 16);
+    };
+
+    flash::Softmax<1> softmax;
+    asm volatile("s_waitcnt vmcnt(0)\n\t" ::: "memory");
+    __syncthreads();
+
+    int cur_kv_row = (num_topk_blocks > 0) ? resolve_kv_row(0) : params.s_kv;
+    if (num_topk_blocks > 0) {
+        if constexpr (!SORT_INDICES) {
+            asm volatile("s_waitcnt vmcnt(0)\n\t" ::: "memory");
+        }
+        load_kv32.template operator()<0>(cur_kv_row);
+        load_kv32.template operator()<1>(cur_kv_row);
+        load_kv32.template operator()<2>(cur_kv_row);
+        load_kv32.template operator()<3>(cur_kv_row);
+    }
+
+    auto process_block = [&]<bool IS_FIRST>(int block_idx) {
+        v4f accs_f32[2];
+        accs_f32[0] = {0.0f, 0.0f, 0.0f, 0.0f};
+        accs_f32[1] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+        // Software-pipelined QK panel: overlap LDS ds_read_b128 of C+1 with MMAC of C!
+        auto qk_panel = [&]<int PANEL>() {
+            constexpr int C0 = PANEL * 4;
+            constexpr int p_off = PANEL << 12;
+            Bf16_storage k0_a, k1_a, k0_b, k1_b;
+            k0_a.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_even + p_off + 0);
+            k1_a.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_odd  + p_off + 0);
+
+            k0_b.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_even + p_off + 512);
+            k1_b.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_odd  + p_off + 512);
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+0].data_64[0], k0_a.data_64[0], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+0].data_64[0], k1_a.data_64[0], accs_f32[1]);
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+0].data_64[1], k0_a.data_64[1], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+0].data_64[1], k1_a.data_64[1], accs_f32[1]);
+
+            k0_a.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_even + p_off + 1024);
+            k1_a.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_odd  + p_off + 1024);
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+1].data_64[0], k0_b.data_64[0], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+1].data_64[0], k1_b.data_64[0], accs_f32[1]);
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+1].data_64[1], k0_b.data_64[1], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+1].data_64[1], k1_b.data_64[1], accs_f32[1]);
+
+            k0_b.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_even + p_off + 1536);
+            k1_b.data_128 = *reinterpret_cast<__fp16x8_t*>(qk_odd  + p_off + 1536);
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+2].data_64[0], k0_a.data_64[0], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+2].data_64[0], k1_a.data_64[0], accs_f32[1]);
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+2].data_64[1], k0_a.data_64[1], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+2].data_64[1], k1_a.data_64[1], accs_f32[1]);
+
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+3].data_64[0], k0_b.data_64[0], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+3].data_64[0], k1_b.data_64[0], accs_f32[1]);
+            accs_f32[0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+3].data_64[1], k0_b.data_64[1], accs_f32[0]);
+            accs_f32[1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[C0+3].data_64[1], k1_b.data_64[1], accs_f32[1]);
+        };
+
+        // Barrier 1: panels 0,1 (steps 0..3) visible AND panels 2,3 free from prev PV!
+        __builtin_amdgcn_sched_barrier(0);
+        asm volatile("s_waitcnt lgkmcnt(0) vmcnt(0)\n\t s_barrier\n\t" ::: "memory");
+        __builtin_amdgcn_sched_barrier(0);
+        load_kv32.template operator()<4>(cur_kv_row);
+        load_kv32.template operator()<5>(cur_kv_row);
+        load_kv32.template operator()<6>(cur_kv_row);
+        load_kv32.template operator()<7>(cur_kv_row);
+        qk_panel.template operator()<0>();
+        qk_panel.template operator()<1>();
+
+        // Barrier 2: panels 2,3 (steps 4..7) visible!
+        __builtin_amdgcn_sched_barrier(0);
+        asm volatile("s_waitcnt vmcnt(0)\n\t s_barrier\n\t" ::: "memory");
+        __builtin_amdgcn_sched_barrier(0);
+        qk_panel.template operator()<2>();
+        qk_panel.template operator()<3>();
+
+        const bool has_next = (block_idx + 1 < num_topk_blocks);
+        int next_kv_row = params.s_kv;
+        if (has_next) {
+            next_kv_row = resolve_kv_row(block_idx + 1);
+        }
+
+        Tensor scores = make_tensor<float>(Shape<_1, _8>{});
+        if constexpr (SORT_INDICES) {
+            const int rem = valid_count - (block_idx << 5);
+            if (rem >= 32) {
+                #pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    scores(0, i) = accs_f32[i & 1][i >> 1];
+                }
+            } else {
+                #pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    const int tok_in_tile = ((i >> 2) << 4) + (g << 2) + (i & 3);
+                    scores(0, i) = (tok_in_tile < rem) ? accs_f32[i & 1][i >> 1] : -INFINITY;
+                }
+            }
+        } else {
+            const int tile_base = block_idx << 5;
+            bool lane_tok_valid = true;
+            if (lane_idx < 32) {
+                const int pos = tile_base + lane_idx;
+                if (pos >= eff_topk) {
+                    lane_tok_valid = false;
+                } else {
+                    const int idx = __ldg(gIndices + pos);
+                    lane_tok_valid = (idx >= 0 && idx < params.s_kv);
+                }
+            }
+            const uint64_t valid_mask = __ballot(lane_tok_valid);
+            if (valid_mask == 0xffffffffffffffffULL) {
+                #pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    scores(0, i) = accs_f32[i & 1][i >> 1];
+                }
+            } else {
+                #pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    const int tok_in_tile = ((i >> 2) << 4) + (g << 2) + (i & 3);
+                    const bool ok = ((valid_mask >> tok_in_tile) & 1ULL) != 0ULL;
+                    scores(0, i) = ok ? accs_f32[i & 1][i >> 1] : -INFINITY;
+                }
+            }
+        }
+
+        softmax.template softmax_rescale_o_prefill_4x1_skip<IS_FIRST, true>(scores, acco_f32, params.sm_scale_div_log2);
+
+        Bf16_storage_x4 p[2];
+        #pragma unroll
+        for (int i = 0; i < 2; ++i) {
+            p[i].data[0] = float2bf16(scores(0, i * 4 + 0));
+            p[i].data[1] = float2bf16(scores(0, i * 4 + 1));
+            p[i].data[2] = float2bf16(scores(0, i * 4 + 2));
+            p[i].data[3] = float2bf16(scores(0, i * 4 + 3));
+        }
+
+        // Software-pipelined PV panel: issue 2 ds_read_m32x16f16_alt ahead of MMAC!
+        auto pv_panel = [&]<int PANEL>() {
+            constexpr int B0 = PANEL << 13;
+            constexpr int B1 = B0 + 4096;
+            constexpr int CG0 = PANEL << 2;
+            auto* lds_p = reinterpret_cast<__attribute__((address_space(3))) __fp16*>(pv_ptr);
+            Bf16_storage va, vb;
+
+            va.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B0 + 0);
+            vb.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B0 + 1024);
+            acco_f32[(CG0+0)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, va.data_64[0], acco_f32[(CG0+0)*2]);
+            acco_f32[(CG0+0)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, va.data_64[1], acco_f32[(CG0+0)*2+1]);
+
+            va.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B0 + 2048);
+            acco_f32[(CG0+1)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, vb.data_64[0], acco_f32[(CG0+1)*2]);
+            acco_f32[(CG0+1)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, vb.data_64[1], acco_f32[(CG0+1)*2+1]);
+
+            vb.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B0 + 3072);
+            acco_f32[(CG0+2)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, va.data_64[0], acco_f32[(CG0+2)*2]);
+            acco_f32[(CG0+2)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, va.data_64[1], acco_f32[(CG0+2)*2+1]);
+
+            va.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B1 + 0);
+            acco_f32[(CG0+3)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, vb.data_64[0], acco_f32[(CG0+3)*2]);
+            acco_f32[(CG0+3)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[0].data_64, vb.data_64[1], acco_f32[(CG0+3)*2+1]);
+
+            vb.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B1 + 1024);
+            acco_f32[(CG0+0)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, va.data_64[0], acco_f32[(CG0+0)*2]);
+            acco_f32[(CG0+0)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, va.data_64[1], acco_f32[(CG0+0)*2+1]);
+
+            va.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B1 + 2048);
+            acco_f32[(CG0+1)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, vb.data_64[0], acco_f32[(CG0+1)*2]);
+            acco_f32[(CG0+1)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, vb.data_64[1], acco_f32[(CG0+1)*2+1]);
+
+            vb.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, B1 + 3072);
+            acco_f32[(CG0+2)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, va.data_64[0], acco_f32[(CG0+2)*2]);
+            acco_f32[(CG0+2)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, va.data_64[1], acco_f32[(CG0+2)*2+1]);
+
+            acco_f32[(CG0+3)*2]   = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, vb.data_64[0], acco_f32[(CG0+3)*2]);
+            acco_f32[(CG0+3)*2+1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p[1].data_64, vb.data_64[1], acco_f32[(CG0+3)*2+1]);
+        };
+
+        if constexpr (!SORT_INDICES) {
+            asm volatile("s_waitcnt vmcnt(0)\n\t" ::: "memory");
+        }
+
+        pv_panel.template operator()<0>();
+        pv_panel.template operator()<1>();
+        if (has_next) {
+            // Barrier 3: panels 0,1 free to receive next block's steps 0..3 overlapped with PV panels 2,3!
+            __builtin_amdgcn_sched_barrier(0);
+            asm volatile("s_waitcnt lgkmcnt(0)\n\t s_barrier\n\t" ::: "memory");
+            __builtin_amdgcn_sched_barrier(0);
+            load_kv32.template operator()<0>(next_kv_row);
+            load_kv32.template operator()<1>(next_kv_row);
+            load_kv32.template operator()<2>(next_kv_row);
+            load_kv32.template operator()<3>(next_kv_row);
+        }
+
+        pv_panel.template operator()<2>();
+        pv_panel.template operator()<3>();
+
+        cur_kv_row = next_kv_row;
+    };
+
+    softmax.row_sum(0) = 0.0f; softmax.row_max(0) = -INFINITY;
+    if (num_topk_blocks > 0) {
+        process_block.template operator()<true>(0);
+        for (int block_idx = 1; block_idx < num_topk_blocks; ++block_idx) {
+            process_block.template operator()<false>(block_idx);
+        }
+    }
+
+    const index_t row_offset_o = s_q_idx * static_cast<index_t>(params.h_q * params.d_v) + bidh * 64 * params.d_v;
+    Tensor gO = make_tensor(make_gmem_ptr(reinterpret_cast<Element *>(params.out) + row_offset_o),
+                            Shape<Int<64>, Int<512>>{}, make_stride(params.d_v, _1{}));
+    const index_t row_offset_lse = s_q_idx * params.h_q + bidh * 64;
+    float* gLSE = reinterpret_cast<float *>(params.lse) + row_offset_lse;
+    float* gMax_logits = reinterpret_cast<float *>(params.max_logits) + row_offset_lse;
+
+    float sum = softmax.row_sum(0);
+    sum += __shfl_xor(sum, 16);
+    sum += __shfl_xor(sum, 32);
+    const bool bad = (sum == 0.0f || sum != sum);
+    const float inv_sum = bad ? 1.0f : (1.0f / sum);
+    const float lse_val = bad ? INFINITY : (softmax.row_max(0) * params.sm_scale + __logf(sum));
+    float total_scale = inv_sum;
+    const int row = (lane_idx % 16) + warp_idx * 16;
+    if constexpr (USE_ATTN_SINK) {
+        float rAttn_sink = __ldg((float*)params.attn_sink + bidh * 64 + row);
+        float sink_scale = 1.0f;
+        if (flash::is_positive_infinity(rAttn_sink)) {
+            sink_scale = 0.0f;
+        } else if (!flash::is_positive_infinity(lse_val)) {
+            float sink_delta = (lse_val - rAttn_sink) * CUDART_L2E_F;
+            float sink_exp_neg_abs = __builtin_amdgcn_exp2f(-fabsf(sink_delta));
+            sink_scale = (sink_delta >= 0.0f ? 1.0f : sink_exp_neg_abs) / (1.0f + sink_exp_neg_abs);
+        }
+        total_scale *= sink_scale;
+    }
+
+    __syncthreads();
+    auto* tile = reinterpret_cast<uint32_t*>(kv_lds) + 1024 * warp_idx;
+    for (int nbase = 0; nbase < 16; nbase += 4) {
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            int ni = nbase + j;
+            #pragma unroll
+            for (int ei = 0; ei < 4; ++ei) {
+                uint32_t lo = float2bf16(acco_f32[ni * 2][ei] * total_scale);
+                uint32_t hi = float2bf16(acco_f32[ni * 2 + 1][ei] * total_scale);
+                int r = lane_idx % 16;
+                int c = j * 16 + ei * 4 + (lane_idx >> 4);
+                tile[r * 64 + (c ^ ((r & 7) * 4))] = lo | (hi << 16);
+            }
+        }
+        asm volatile("s_waitcnt lgkmcnt(0)" ::: "memory");
+        #pragma unroll
+        for (int fragment = 0; fragment < 4; ++fragment) {
+            int v = fragment * 64 + lane_idx;
+            int r = v >> 4, c = (v & 15) * 4;
+            auto data = *reinterpret_cast<__fp16x8_t*>(tile + r * 64 + (c ^ ((r & 7) * 4)));
+            *reinterpret_cast<__fp16x8_t*>(&gO(warp_idx * 16 + r, nbase * 32 + 2 * c)) = data;
+        }
+        asm volatile("s_waitcnt lgkmcnt(0)" ::: "memory");
+    }
+    if ((lane_idx >> 4) == 0) {
+        gLSE[row] = lse_val;
+        if constexpr (HAVE_TOPK_LENGTH) {
+            gMax_logits[row] = valid_count == 0 ? -INFINITY : softmax.row_max(0) * params.sm_scale;
+        } else {
+            gMax_logits[row] = valid_count == 0 ? -INFINITY : softmax.row_max(0) * params.sm_scale;
+        }
+    }
+}
+
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>
+void KernelTemplate_KV32_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES>::run(const SparseAttnFwdParams &params) {
+    KU_ASSERT(params.h_kv == 1);
+    KU_ASSERT(params.topk > 0);
+    auto kernel = &sparse_attn_fwd_kernel<KernelTemplate_KV32_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES>>;
+    constexpr size_t smem_size = 32768;
+    dim3 grid((params.h_q + B_H - 1) / B_H, params.s_q, 1);
+    kernel<<<grid, NUM_THREADS, smem_size, params.stream>>>(params);
+    KU_CHECK_KERNEL_LAUNCH();
+}
+
 template<int D_QK, bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK>
 static void run_h64_fast_path(const SparseAttnFwdParams& params) {
+    if constexpr (D_QK == 512) {
+        if (params.h_q == 64 && params.split_b == 0 && params.topk > 128 && params.topk <= 640 && params.s_kv > 32768) {
+            KernelTemplate_KV32_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true>::run(params);
+            return;
+        }
+    }
     if constexpr (D_QK == 512 && USE_ATTN_SINK) {
         if (params.h_q == 64 && params.topk >= 256 && params.topk <= 1024
             && params.topk % 64 == 0 && params.s_kv > 65536 && params.s_kv <= 131072) {
