@@ -58,7 +58,12 @@ bash build.sh
 
 准备兼容的 gfx936/DTK 环境、单节点八张空闲 DCU，以及包含 `runtime/standalone/manifest.json` 的独立数据包。包内提供真实张量、通用 SGLang 运行组件、WoA/WoB 等原生算子依赖和控制配置。FlashMLA 由上一步的源码构建提供，模型服务无需启动。 [容器挂载与快照格式](s4b-attention-8rank/README.md) · [运行环境](s4b-attention-8rank/environment.json)
 
-**SCNet 数据包目录**是 `/public/home/liuyx19/scnet-ds41-oneevolve3-redeploy-20261125/s4b-attention-chain-20261211/repo`。目录内应有 `case-manifest.json`、`cases/` 和 `runtime/standalone/manifest.json`。在现有 SCNet 容器中，若实验根目录已挂到 `/experiment`，将 `REPLAY_BUNDLE` 改为 `/experiment/s4b-attention-chain-20261211/repo`。
+**SCNet 数据包目录**是 `/public/home/liuyx19/scnet-ds41-oneevolve3-redeploy-20261125/s4b-attention-chain-20261211/repo`。目录内应有 `case-manifest.json`、`cases/` 和 `runtime/standalone/manifest.json`。
+
+数据包下载：
+```
+rayfile-c -a zzefile.scnet.cn -P 65012 -u liuyx19 -w 5306a83256bGl1eXgxOQ==_c4b22a08713c1a78 -no-meta -symbolic-links follow -retry 10 -retrytimeout 30 -o download -s '/scnet-ds41-oneevolve3-redeploy-20261125/s4b-attention-chain-20261211/repo' -d <请输入下载目标全路径并替换尖括号及本内容> 
+```
 
 ```bash
 export REPLAY_BUNDLE="/public/home/liuyx19/scnet-ds41-oneevolve3-redeploy-20261125/s4b-attention-chain-20261211/repo"
