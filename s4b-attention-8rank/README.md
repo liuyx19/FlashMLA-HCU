@@ -14,7 +14,13 @@
 | [environment.json](environment.json) | DTK 运行镜像中的依赖版本 |
 | [tools/prepare_bundle.py](tools/prepare_bundle.py) | 在原始采集环境中封装现有快照所需的便携依赖。已有独立包可直接使用。 |
 
-数据包保存真实张量及匹配的模型实现，可从共享盘复制到任意路径。容器可以只读挂载数据包。
+**SCNet 数据包目录**
+
+```text
+/public/home/liuyx19/scnet-ds41-oneevolve3-redeploy-20261125/s4b-attention-chain-20261211/repo
+```
+
+如果现有 SCNet 容器已将实验根目录挂到 `/experiment`，包内路径为 `/experiment/s4b-attention-chain-20261211/repo`。下方独立 Apptainer 示例将同一个共享盘目录只读挂到 `/replay-data`。数据包包含真实张量和匹配的模型实现，也可以复制整个目录后替换 `DATASET`。
 
 ```text
 attention-bundle/
@@ -41,7 +47,7 @@ attention-bundle/
 
 ```bash
 export IMAGE=/path/to/compatible-dtk.sif
-export DATASET=/path/to/attention-bundle
+export DATASET="/public/home/liuyx19/scnet-ds41-oneevolve3-redeploy-20261125/s4b-attention-chain-20261211/repo"
 export HYHAL_ROOT=/usr/local/hyhal
 mkdir -p "$PWD/replay-results"
 
