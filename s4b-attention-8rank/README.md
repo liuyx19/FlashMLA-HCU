@@ -7,6 +7,7 @@
 | GitHub 文件 | 内容 |
 | --- | --- |
 | [run_case.sh](run_case.sh) · [python/launch_replay.py](python/launch_replay.py) | 加载包清单，生成本次运行的私有控制文件，启动八个 rank |
+| [chain_source/](chain_source/README.md) | 可编辑的 Attention → WoB 实现及保留的生产变换 |
 | [src/attention_chain.py](src/attention_chain.py) · [python/replay_suite_v7.py](python/replay_suite_v7.py) | 模型链路入口、状态复原、计时及输出比较 |
 | [python/chain_codec_v8.py](python/chain_codec_v8.py) · [python/compare_state.py](python/compare_state.py) | 快照重建和持久张量校验 |
 | [case-index.json](case-index.json) | 64 个 case 的路径和实际逐 rank 行数 |
@@ -28,12 +29,12 @@ attention-bundle/
 ├── fixtures/                         固定 token ID 的输入定义
 └── runtime/
     ├── standalone/                   便携清单、控制文件、插件、WoA 配置、DG-THREE 原生库
-    ├── vendor/sglang/                 与快照配套的模型代码
-    ├── overlay-p/                     保留的 attention 覆盖层
+    ├── vendor/sglang/                 兼容快照的通用 SGLang 运行依赖
+    ├── overlay-p/                     原生算子和兼容资产的底座
     └── flashmla/candidate.so          采集时使用的 FlashMLA 库
 ```
 
-使用匹配的 DTK/HIP 用户态运行环境。SGLang 源码由包内 `runtime/vendor` 提供。Torch、LightOp 等基础二进制依赖由运行镜像提供。仅加载可信的快照包。
+使用匹配的 DTK/HIP 用户态运行环境。启动器先复制包内公共运行文件，再用 checkout 中的 `chain_source/` 覆盖模型、attention、KV/CP、投影与生产变换。模型类和 backend 会检查其加载位置。Torch、LightOp 等基础二进制依赖由运行镜像提供。仅加载可信的快照包。
 
 ## 启动方法
 
@@ -65,3 +66,5 @@ apptainer exec --rocm \
 历史首轮的 512 份 rank 输出均为有限数。SWA 和 CSA Reindexer 的 WoB 位级一致率为 128/128、128/128，Full 和 Reuse 分别为 6/128、2/128。持久状态共有 509/512 份位级一致。4k Full/Reuse 经分段核对，Q、KV、索引、长度及 sink 一致，同一 FlashMLA 二进制固定输入重复运行仍可产生输出差异。 [验证摘要](validation-summary.json) · [重复调用证据](flashmla-repeatability.json)
 
 新启动器的文件核对与历史八卡运行记录分开。计时和验证字段保存在 `results/<output>/` 的逐 rank JSON 中。使用 `warm: false` 样本分析耗时，跨 rank 整体耗时看同轮最慢 rank，候选库身份看 `flashmla_library_sha256`。
+
+`chain_source.sha256` 和 `chain_source.edited` 记录实际加载的链路源码身份和改动列表。源码改动在下一次重放时生效。独立编译的 DG-THREE `score.so` 可用 `--indexer-score-library` 传入。 [编辑入口和构建参数](chain_source/README.md)

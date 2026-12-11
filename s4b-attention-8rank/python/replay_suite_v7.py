@@ -1,6 +1,7 @@
 """Replay one frozen attention invocation on the original CP8 topology."""
 from pathlib import Path
 import argparse,json,os,sys,time,statistics,traceback,gc
+from stage_chain_runtime import require_chain_module
 parser=argparse.ArgumentParser()
 parser.add_argument('--repository',required=True)
 parser.add_argument('--case',default='length-4096-v6/layer0')
@@ -51,7 +52,10 @@ os.environ.update(
  SGLANG_HOST_IP='127.0.0.1', NCCL_SOCKET_IFNAME='lo', NCCL_IB_DISABLE='1',
  NCCL_NET='Socket',
 )
-sys.path[:0]=[str(repo/'runtime/overlay-p'),str(repo/'runtime/vendor'),
+staged_root=Path(env_file).resolve().parent
+staged_vendor=staged_root/'vendor'
+source_identity=json.loads((staged_root/'chain-source-identity.json').read_bytes())
+sys.path[:0]=[str(staged_root/'overlay'),str(staged_vendor),
               str(source_root/'python'),str(source_root/'src'),str(repo/'python')]
 import torch,cloudpickle
 torch.set_num_threads(1);torch.cuda.set_device(0)
@@ -125,6 +129,13 @@ try:
     if isinstance(cache,dict):cache.clear()
    gc.collect()
    state=chain_codec.load(case/'input.pkl',repo,device='cuda',groups=groups,host_cache=host_cache)
+   if i==0:
+    layer=state['layer'];backend=state['backend']
+    model_modules={name:require_chain_module(value,staged_vendor) for name,value in (
+      ('layer',layer),('backend',backend),('pool',backend.token_to_kv_pool),
+      ('wo_a',layer.wo_a),('wo_b',layer.wo_b),('compressor',layer.compressor),
+      ('indexer',layer.indexer)) if value is not None}
+    del layer,backend
    reference=torch.load(case/'expected.pt',map_location='cuda',weights_only=True)
    torch.cuda.synchronize();torch.distributed.barrier()
    start=torch.cuda.Event(enable_timing=True);end=torch.cuda.Event(enable_timing=True)
@@ -145,7 +156,9 @@ try:
   result_file=outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)
   result_file.write_text(json.dumps(dict(rank=rank,case=case_name,records=records,
       flashmla_library_sha256=plan['flashmla_r20']['library_sha256'],
-      flashmla_source_revision=plan['flashmla_r20']['source_revision']),indent=2))
+      flashmla_source_revision=plan['flashmla_r20']['source_revision'],
+      indexer_score_sha256=plan['three']['hash']['score.so'],
+      chain_source=source_identity,chain_modules=model_modules),indent=2))
  torch.distributed.barrier()
 finally:
  torch.distributed.destroy_process_group()

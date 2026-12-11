@@ -11,6 +11,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from stage_chain_runtime import stage_chain_runtime
+
 
 def read_json(path):
     return json.loads(path.read_text(encoding='utf-8'))
@@ -133,6 +135,8 @@ def main():
     parser.add_argument('--repeats', type=int, default=1)
     parser.add_argument('--output', default='prototype-replay')
     parser.add_argument('--flashmla-library', type=Path, help='Compatible .so built with this branch')
+    parser.add_argument('--indexer-score-library', type=Path,
+                        help='Optional compatible dg_hist_score shared library')
     parser.add_argument('--capture-topology', action='store_true', help='Use the archived RCCL topology XML')
     parser.add_argument('--check-only', action='store_true', help='Check bundle files without importing Torch')
     args = parser.parse_args()
@@ -159,6 +163,19 @@ def main():
         work = Path(directory).resolve()
         write_controls(work, bundle, portable, manifest, library, digest,
                        args.capture_topology, args.flashmla_library is not None)
+        if args.indexer_score_library:
+            score = args.indexer_score_library.resolve(strict=True)
+            score_dir = work/'dg-three'
+            score_dir.mkdir()
+            target = score_dir/'score.so'
+            shutil.copyfile(score, target)
+            plan_path = work/'controls/suite-plan.json'
+            plan = read_json(plan_path)
+            plan['three']['dir'] = str(score_dir)
+            plan['three']['hash']['score.so'] = sha256(target)
+            plan_path.write_text(json.dumps(plan, indent=2)+'\n', encoding='utf-8')
+        identity = stage_chain_runtime(bundle, work, root/'chain_source')
+        print('CHAIN_SOURCE', json.dumps(identity), flush=True)
         if args.check_only:
             return 0
         if (result_root/args.output).exists():

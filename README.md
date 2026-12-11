@@ -18,6 +18,10 @@
 | [tests/](tests/) | 单卡正确性、合成场景和算子快照重放 |
 | [third_party/kerutils/](third_party/kerutils/) | 构建依赖的辅助头文件 |
 
+## 修改 Attention 链路
+
+完整链路的可编辑源码位于 `s4b-attention-8rank/chain_source/`。从 `sglang/srt/models/deepseek_v4.py` 中的 `MQALayer` 开始，沿 attention backend、压缩与 Indexer、CP/KV 以及 WoA/WoB 投影定位。生产导入变换位于 `overlay/`，FlashMLA 和 DG-THREE 的调度封装位于 `plugins/`。八卡启动时会将这些源码放入临时运行目录。可以直接修改 Git checkout，再用同一批真实 case 验证。 [各阶段源码索引](s4b-attention-8rank/chain_source/README.md)
+
 ## 构建候选库
 
 在有 `aicc` 和 `nm` 的 Hygon DTK 环境中执行：
@@ -34,7 +38,7 @@ bash build.sh
 
 ## 独立八卡重放
 
-准备一套兼容的 gfx936/DTK 运行镜像、单节点八张空闲 DCU，以及包含 `runtime/standalone/manifest.json` 的独立数据包。包内含匹配的模型代码、原生算子和重放配置。可将整个数据包放在任意可读目录，模型服务无需启动。环境版本和容器挂载方式见 [八卡重放说明](s4b-attention-8rank/README.md) 与 [运行环境](s4b-attention-8rank/environment.json)。
+准备一套兼容的 gfx936/DTK 运行镜像、单节点八张空闲 DCU，以及包含 `runtime/standalone/manifest.json` 的独立数据包。包内提供真实张量、通用 SGLang 运行依赖、原生算子和重放配置。可编辑链路源码由本 checkout 提供。可将整个数据包放在任意可读目录，模型服务无需启动。环境版本和容器挂载方式见 [八卡重放说明](s4b-attention-8rank/README.md) 与 [运行环境](s4b-attention-8rank/environment.json)。
 
 ```bash
 export REPLAY_BUNDLE=/path/to/attention-bundle
