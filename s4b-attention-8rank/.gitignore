@@ -1,0 +1,7 @@
+results/
+__pycache__/
+*.pyc
+*.so
+*.pt
+*.pkl
+*.safetensors

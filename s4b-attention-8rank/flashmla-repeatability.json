@@ -1,0 +1,546 @@
+{
+  "device": "BW",
+  "spec": {
+    "library_sha256": "5ef33041dd8c73510b3bc2bde107176f362d887cabe47de03208c1166fae0b3e",
+    "source_revision": "git:e0f050e3e8777a5ebb9d6424484017133664e379+abi:5d238a843710dcaf66bfd0135cd35be3546d62bdaaa6c227ca4a4add4d659387"
+  },
+  "rows": [
+    {
+      "layer": 0,
+      "eligibility": null,
+      "tensor_layout": {
+        "q": {
+          "shape": [
+            512,
+            64,
+            512
+          ],
+          "stride": [
+            32768,
+            512,
+            1
+          ],
+          "contiguous": true
+        },
+        "kv": {
+          "shape": [
+            4096,
+            1,
+            512
+          ],
+          "stride": [
+            512,
+            512,
+            1
+          ],
+          "contiguous": true
+        },
+        "indices": {
+          "shape": [
+            512,
+            1,
+            128
+          ],
+          "stride": [
+            128,
+            128,
+            1
+          ],
+          "contiguous": true
+        },
+        "attn_sink": {
+          "shape": [
+            64
+          ],
+          "stride": [
+            1
+          ],
+          "contiguous": true
+        },
+        "topk_length": {
+          "shape": [
+            512
+          ],
+          "stride": [
+            1
+          ],
+          "contiguous": true
+        }
+      },
+      "wheel": [
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 2757017,
+              "max_abs": 0.015625
+            },
+            {
+              "exact": false,
+              "different_bytes": 22458,
+              "max_abs": 4.76837158203125e-06
+            },
+            {
+              "exact": false,
+              "different_bytes": 16881,
+              "max_abs": 4.76837158203125e-06
+            }
+          ],
+          "same_as_first": null
+        },
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 2757017,
+              "max_abs": 0.015625
+            },
+            {
+              "exact": false,
+              "different_bytes": 22458,
+              "max_abs": 4.76837158203125e-06
+            },
+            {
+              "exact": false,
+              "different_bytes": 16881,
+              "max_abs": 4.76837158203125e-06
+            }
+          ],
+          "same_as_first": [
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            }
+          ]
+        }
+      ],
+      "s4b": [
+        {
+          "online": [
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            }
+          ],
+          "same_as_first": null
+        },
+        {
+          "online": [
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            }
+          ],
+          "same_as_first": [
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "layer": 2,
+      "eligibility": null,
+      "tensor_layout": {
+        "q": {
+          "shape": [
+            512,
+            64,
+            512
+          ],
+          "stride": [
+            32768,
+            512,
+            1
+          ],
+          "contiguous": true
+        },
+        "kv": {
+          "shape": [
+            6144,
+            1,
+            512
+          ],
+          "stride": [
+            512,
+            512,
+            1
+          ],
+          "contiguous": true
+        },
+        "indices": {
+          "shape": [
+            512,
+            1,
+            640
+          ],
+          "stride": [
+            640,
+            640,
+            1
+          ],
+          "contiguous": true
+        },
+        "attn_sink": {
+          "shape": [
+            64
+          ],
+          "stride": [
+            1
+          ],
+          "contiguous": true
+        },
+        "topk_length": {
+          "shape": [
+            512
+          ],
+          "stride": [
+            1
+          ],
+          "contiguous": true
+        }
+      },
+      "wheel": [
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 2248967,
+              "max_abs": 0.0078125
+            },
+            {
+              "exact": false,
+              "different_bytes": 19895,
+              "max_abs": 2.384185791015625e-06
+            },
+            {
+              "exact": false,
+              "different_bytes": 13604,
+              "max_abs": 1.9073486328125e-06
+            }
+          ],
+          "same_as_first": null
+        },
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 2248967,
+              "max_abs": 0.0078125
+            },
+            {
+              "exact": false,
+              "different_bytes": 19895,
+              "max_abs": 2.384185791015625e-06
+            },
+            {
+              "exact": false,
+              "different_bytes": 13604,
+              "max_abs": 1.9073486328125e-06
+            }
+          ],
+          "same_as_first": [
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            }
+          ]
+        }
+      ],
+      "s4b": [
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 631153,
+              "max_abs": 0.0078125
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": false,
+              "different_bytes": 4996,
+              "max_abs": 1.9073486328125e-06
+            }
+          ],
+          "same_as_first": null
+        },
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 680929,
+              "max_abs": 0.0078125
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": false,
+              "different_bytes": 5202,
+              "max_abs": 1.9073486328125e-06
+            }
+          ],
+          "same_as_first": [
+            {
+              "exact": false,
+              "different_bytes": 734787,
+              "max_abs": 0.0078125
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": false,
+              "different_bytes": 5519,
+              "max_abs": 1.9073486328125e-06
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "layer": 3,
+      "eligibility": null,
+      "tensor_layout": {
+        "q": {
+          "shape": [
+            512,
+            64,
+            512
+          ],
+          "stride": [
+            32768,
+            512,
+            1
+          ],
+          "contiguous": true
+        },
+        "kv": {
+          "shape": [
+            6144,
+            1,
+            512
+          ],
+          "stride": [
+            512,
+            512,
+            1
+          ],
+          "contiguous": true
+        },
+        "indices": {
+          "shape": [
+            512,
+            1,
+            640
+          ],
+          "stride": [
+            640,
+            640,
+            1
+          ],
+          "contiguous": true
+        },
+        "attn_sink": {
+          "shape": [
+            64
+          ],
+          "stride": [
+            1
+          ],
+          "contiguous": true
+        },
+        "topk_length": {
+          "shape": [
+            512
+          ],
+          "stride": [
+            1
+          ],
+          "contiguous": true
+        }
+      },
+      "wheel": [
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 2162184,
+              "max_abs": 0.015625
+            },
+            {
+              "exact": false,
+              "different_bytes": 20680,
+              "max_abs": 4.291534423828125e-06
+            },
+            {
+              "exact": false,
+              "different_bytes": 11521,
+              "max_abs": 3.337860107421875e-06
+            }
+          ],
+          "same_as_first": null
+        },
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 2162184,
+              "max_abs": 0.015625
+            },
+            {
+              "exact": false,
+              "different_bytes": 20680,
+              "max_abs": 4.291534423828125e-06
+            },
+            {
+              "exact": false,
+              "different_bytes": 11521,
+              "max_abs": 3.337860107421875e-06
+            }
+          ],
+          "same_as_first": [
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            }
+          ]
+        }
+      ],
+      "s4b": [
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 897620,
+              "max_abs": 0.015625
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": false,
+              "different_bytes": 4474,
+              "max_abs": 9.5367431640625e-07
+            }
+          ],
+          "same_as_first": null
+        },
+        {
+          "online": [
+            {
+              "exact": false,
+              "different_bytes": 879374,
+              "max_abs": 0.015625
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": false,
+              "different_bytes": 4420,
+              "max_abs": 9.5367431640625e-07
+            }
+          ],
+          "same_as_first": [
+            {
+              "exact": false,
+              "different_bytes": 902875,
+              "max_abs": 0.015625
+            },
+            {
+              "exact": true,
+              "different_bytes": 0,
+              "max_abs": 0.0
+            },
+            {
+              "exact": false,
+              "different_bytes": 4442,
+              "max_abs": 9.5367431640625e-07
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

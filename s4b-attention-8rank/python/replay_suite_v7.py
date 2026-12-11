@@ -1,0 +1,126 @@
+"""Replay one frozen attention invocation on the original CP8 topology."""
+from pathlib import Path
+import argparse,json,os,sys,time,statistics,traceback,gc
+parser=argparse.ArgumentParser()
+parser.add_argument('--repository',required=True)
+parser.add_argument('--case',default='length-4096-v6/layer0')
+parser.add_argument('--suite',action='store_true')
+parser.add_argument('--warmup',type=int,default=0)
+parser.add_argument('--repeats',type=int,default=1)
+parser.add_argument('--output',default='prototype-replay')
+parser.add_argument('--result-root',type=Path,required=True,
+                    help='Directory for new replay records')
+args=parser.parse_args();repo=Path(args.repository).resolve()
+source_root=Path(__file__).resolve().parents[1]
+if args.warmup < 0 or args.repeats < 1:
+ parser.error('warmup must be nonnegative and repeats must be positive')
+if Path(args.output).name != args.output or args.output in ('', '.', '..'):
+ parser.error('output must be a single new run name')
+rank=int(os.environ.get('RANK','0'));world=int(os.environ.get('WORLD_SIZE','1'))
+case_names=sorted({str(f.parent.parent.relative_to(repo/'cases')) for f in (repo/'cases').glob('length-*-v6/layer*/rank0/expected_state.pkl')},key=lambda s:(int(s.split('/')[0].split('-')[1]),int(s.split('/')[1][5:]))) if args.suite else [args.case]
+case=repo/'cases'/case_names[0]/('rank%d'%rank)
+metadata=json.loads((case/'metadata.json').read_bytes())
+for k,v in metadata['environment'].items():os.environ[k]=v
+os.environ['OMP_NUM_THREADS']='1'
+os.environ['SGLANG_ONE_VISIBLE_DEVICE_PER_PROCESS']='1'
+os.environ['ROCR_VISIBLE_DEVICES']=os.environ['LOCAL_RANK']
+os.environ['HIP_VISIBLE_DEVICES']='0'
+os.environ['CUDA_VISIBLE_DEVICES']='0'
+import socket
+os.environ['SGLANG_HOST_IP']='127.0.0.1'
+os.environ['SCNET_SUBCHAIN_ROOT']=str(repo/'runtime/controls')
+sys.path[:0]=[str(repo/'runtime/overlay-p'),str(repo/'runtime/vendor'),
+              str(source_root/'python'),str(source_root/'src'),str(repo/'python')]
+import torch,cloudpickle
+torch.set_num_threads(1);torch.cuda.set_device(0)
+allowed=sorted(os.sched_getaffinity(0))
+if len(allowed)>=2*world:os.sched_setaffinity(0,allowed[2*rank:2*rank+2])
+def allocation_probe(stage):
+ print('PROBE_BEGIN',rank,stage,torch.cuda.mem_get_info(),flush=True)
+ t=torch.empty(256*1024**2,dtype=torch.uint8,device='cuda');t.fill_(5);torch.cuda.synchronize();del t;torch.cuda.empty_cache()
+ print('PROBE_OK',rank,stage,flush=True)
+import subchain_entry  # Install the same retained import transformations as P.
+runtime=cloudpickle.loads((case/'runtime.pkl').read_bytes())
+from sglang.srt.runtime_context import get_context,get_parallel
+ctx=get_context();ctx.set_server_args(runtime['server_args']);get_parallel()._stamp.update(runtime['parallel'])
+from sglang.srt.distributed.parallel_state import init_distributed_environment,initialize_model_parallel
+# The extracted CP8 / attention-TP1 chain never calls a custom TP all-reduce.
+# Do not construct unused MoE/TP peer-IPC scratch alongside the live D service.
+from sglang.srt.distributed.parallel_state import set_custom_all_reduce,set_custom_all_reduce_backend
+set_custom_all_reduce(False);set_custom_all_reduce_backend('off')
+init_distributed_environment(world_size=world,rank=rank,local_rank=0,backend='nccl',timeout=180)
+initialize_model_parallel(backend='nccl')
+torch.cuda.set_device(0)
+# Match the live service's order: BLAS handles exist before KV buffers fill HBM.
+# The Full compressor uses Torch's CP all-gather, whose communicator is lazy.
+# Materialize its transport before restoring the large KV/Indexer arenas.
+print('CP_PRIME_BEGIN',rank,flush=True)
+torch.distributed.barrier()
+cp=get_parallel().attn_cp_group
+small=torch.ones(1,device='cuda')
+gathered=torch.empty(world,device='cuda')
+torch.distributed.all_gather_into_tensor(gathered,small,group=cp.device_group)
+torch.cuda.synchronize();del small,gathered
+print('CP_PRIME_DONE',rank,torch.cuda.mem_get_info(),flush=True)
+print('BLAS_PRIME_BEGIN',rank,torch.cuda.mem_get_info(),flush=True)
+with torch.inference_mode():
+ for dtype in [torch.bfloat16,torch.float32]:
+  a=torch.ones((32,32),dtype=dtype,device='cuda');b=a@a;torch.cuda.synchronize();del a,b
+torch.cuda.empty_cache()
+print('BLAS_PRIME_DONE',rank,torch.cuda.mem_get_info(),flush=True)
+print('PHYSICAL_GPU',rank,os.environ['ROCR_VISIBLE_DEVICES'],'visible_count',torch.cuda.device_count(),flush=True)
+print('READY',rank,'device',torch.cuda.current_device(),'free_total',torch.cuda.mem_get_info(),flush=True)
+groups={n:getattr(get_parallel(),n) for n in runtime['group_names']}
+import chain_codec_v8 as chain_codec
+import attention_chain
+_find_class=chain_codec.Reader.find_class
+def local_device(kind,index=None):
+ return torch.device('cuda',torch.cuda.current_device()) if kind=='cuda' else torch.device(kind,index)
+def find_class(self,module,name):
+ return local_device if module=='torch' and name=='device' else _find_class(self,module,name)
+chain_codec.Reader.find_class=find_class
+from sglang.srt.model_executor.forward_context import ForwardContext,forward_context
+import subchain_runtime as control
+plan=control.spec();flash=control.plugin('FLASHMLA-R20',plan)
+flash.library(dict(plan['flashmla_r20'],allow_library_load=True,library_ack=None),torch.device('cuda',torch.cuda.current_device()));flash.setup()
+dg=control.plugin('DG-THREE',plan)
+import r14_attention_live_entry as scores
+scores.compute_score=dg.wrap_score(scores.compute_score)
+outdir=args.result_root / args.output
+if rank == 0:
+ outdir.mkdir(parents=True,exist_ok=False)
+torch.distributed.barrier()
+records=[]
+from compare_state import compare
+try:
+ for case_name in case_names:
+  case=repo/'cases'/case_name/('rank%d'%rank);records=[];host_cache={}
+  for i in range(args.warmup+args.repeats):
+   print('LOADING',case_name,rank,i,'current_device',torch.cuda.current_device(),flush=True)
+   import sglang.srt.models.deepseek_v4 as model
+   for name in ['_FREQS_CIS_TO_COS_SIN','_fused_qnorm_rope_cos_sin_cache']:
+    cache=getattr(model,name,None)
+    if isinstance(cache,dict):cache.clear()
+   gc.collect()
+   state=chain_codec.load(case/'input.pkl',repo,device='cuda',groups=groups,host_cache=host_cache)
+   reference=torch.load(case/'expected.pt',map_location='cuda',weights_only=True)
+   torch.cuda.synchronize();torch.distributed.barrier()
+   start=torch.cuda.Event(enable_timing=True);end=torch.cuda.Event(enable_timing=True)
+   start.record();wall=time.perf_counter()
+   with torch.inference_mode(),forward_context(ForwardContext(state['backend'])):
+    result=attention_chain.run(state)
+   end.record();torch.cuda.synchronize();wall_ms=(time.perf_counter()-wall)*1000
+   if not isinstance(result,torch.Tensor):result=result.x
+   delta=(result.float()-reference.float()).abs()
+   records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
+   if i==0 or i==args.warmup+args.repeats-1:
+    expected_state=chain_codec.load(case/'expected_state.pkl',repo,device='cpu',groups=groups)
+    actual_state=chain_codec.functional_state(state['layer'],state['backend'].token_to_kv_pool,state['backend'])
+    records[-1]['persistent_state']=compare(actual_state,expected_state)
+    del expected_state,actual_state
+   print('RESULT',case_name,rank,records[-1],flush=True)
+   del state,result,reference,delta;gc.collect();torch.cuda.empty_cache()
+  (outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)).write_text(json.dumps(dict(rank=rank,case=case_name,records=records),indent=2))
+ torch.distributed.barrier()
+finally:
+ torch.distributed.destroy_process_group()

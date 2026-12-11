@@ -1,0 +1,138 @@
+{
+  "version": "S4b",
+  "cases": 64,
+  "rank_shards": 512,
+  "case_files_checked": 2560,
+  "manifest_sha256": "f194182c1e9d00c15bc077d43a81be9cf3d227c8baf176f2446c0f0ef764bebf",
+  "source_identity": "all frozen SGLang and overlay files match current production source",
+  "real_input_origin": "captured from actual fixed-ID S4b service invocations, including eight paired CP ranks",
+  "first_replay": {
+    "executed": 512,
+    "finite": 512,
+    "wob_bitwise_equal": 264,
+    "by_layer": {
+      "layer0": {
+        "rank_records": 128,
+        "wob_bitwise_equal": 128,
+        "state_bitwise_equal": 128,
+        "finite": 128,
+        "max_abs": 0.0
+      },
+      "layer2": {
+        "rank_records": 128,
+        "wob_bitwise_equal": 6,
+        "state_bitwise_equal": 125,
+        "finite": 128,
+        "max_abs": 2.78125
+      },
+      "layer24": {
+        "rank_records": 128,
+        "wob_bitwise_equal": 128,
+        "state_bitwise_equal": 128,
+        "finite": 128,
+        "max_abs": 0.0
+      },
+      "layer3": {
+        "rank_records": 128,
+        "wob_bitwise_equal": 2,
+        "state_bitwise_equal": 128,
+        "finite": 128,
+        "max_abs": 1.7109375
+      }
+    }
+  },
+  "focused_4k_core_input_comparison": {
+    "2": {
+      "checked": 8,
+      "input_bitwise_equal": 8
+    },
+    "3": {
+      "checked": 8,
+      "input_bitwise_equal": 8
+    }
+  },
+  "poststate_exceptions": [
+    {
+      "case": "length-16385-v6/layer2",
+      "rank": 0,
+      "comparison": {
+        "passed": false,
+        "tensors": 9,
+        "bytes": 353468932,
+        "failures": [
+          {
+            "path": "state['kv'][2][0]",
+            "reason": "different-bytes",
+            "different_bytes": 249,
+            "total_bytes": 188847360
+          }
+        ]
+      }
+    },
+    {
+      "case": "length-4099-v6/layer2",
+      "rank": 0,
+      "comparison": {
+        "passed": false,
+        "tensors": 9,
+        "bytes": 347171332,
+        "failures": [
+          {
+            "path": "state['kv'][2][0]",
+            "reason": "different-bytes",
+            "different_bytes": 526,
+            "total_bytes": 188847360
+          }
+        ]
+      }
+    },
+    {
+      "case": "length-8193-v6/layer2",
+      "rank": 0,
+      "comparison": {
+        "passed": false,
+        "tensors": 9,
+        "bytes": 349270532,
+        "failures": [
+          {
+            "path": "state['kv'][2][0]",
+            "reason": "different-bytes",
+            "different_bytes": 541,
+            "total_bytes": 188847360
+          }
+        ]
+      }
+    }
+  ],
+  "acceptance": {
+    "source_and_real_inputs_verified": true,
+    "observed_flashmla_repeatability_difference_accepted": true,
+    "bitwise_pass_claimed": false
+  },
+  "performance": {
+    "stable_8_plus_16_run": false,
+    "reason": "First-run timings include initialization and JIT."
+  },
+  "scope": {
+    "single_request_lengths": 16,
+    "modes": [
+      "SWA",
+      "CSA Full",
+      "CSA Reuse",
+      "CSA Reindexer"
+    ],
+    "representative": "final prefill chunk per mode/length",
+    "multi_request_batch_capture": false,
+    "clean_no_overlap_interval": false,
+    "eight_gpu_required_for_full_cp_chain": true
+  },
+  "flashmla": {
+    "library_sha256": "5ef33041dd8c73510b3bc2bde107176f362d887cabe47de03208c1166fae0b3e",
+    "source_revision": "git:e0f050e3e8777a5ebb9d6424484017133664e379+abi:5d238a843710dcaf66bfd0135cd35be3546d62bdaaa6c227ca4a4add4d659387",
+    "phase1_sha256": "c14d6a0a495fbfbccba9fc41bdaadf9127a7fb1485a0ea7fb9a6e10d8d5108af"
+  },
+  "source_files": {
+    "sglang": 5316,
+    "overlay-p": 84
+  }
+}

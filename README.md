@@ -2,6 +2,8 @@
 
 FlashMLA-HCU 是面向 Hygon DCU `gfx936` 的 BF16 稀疏预填充注意力实现。当前版本支持 64 个 query head、1 个 KV head、512 维 QK 和 V，以及 SWA 的 128 个索引槽和 CSA 的 640 个索引槽。调用方提供准备好的 Q、KV 和索引。本库完成稀疏 QK、softmax、PV 及输出写回。模型的索引生成、KV 缓存管理和 decode 使用各自的组件。
 
+[S4b Attention 八卡重放](s4b-attention-8rank/README.md) 提供模型链路入口、64 个真实 case 的索引、八卡运行命令和验证记录。
+
 ## 文件结构
 
 | 路径 | 内容 |

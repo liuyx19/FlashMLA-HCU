@@ -1,0 +1,17 @@
+{
+  "python": "3.10.12 (main, Mar  3 2026, 11:56:32) [GCC 11.4.0]",
+  "packages": {
+    "torch": "2.11.0+das.opt1.dtk2604.2611101249.gc86da8",
+    "triton": "3.6.0+dtk2604.torch2110.2610090932.g328354",
+    "sglang": "0.5.18+dtk2604.torch2110.2611121419.g151923.dpsk",
+    "flash_mla": "1.2.0+dtk2604.torch2110.2611101151.gb832af",
+    "lightop": "0.6.0+dtk2604.torch2110.2611101242.g227573",
+    "deepgemm": "2.1.0+dtk2604.torch2110.2611101422.g075573",
+    "megamoe": "0.1+dtk2604.torch2110.2611031637.g91cdff.dpsk",
+    "cloudpickle": "3.1.2",
+    "numpy": "1.25.0"
+  },
+  "cp_size": 8,
+  "attention_tp_size": 1,
+  "image_requirement": "same gfx936/DTK image as retained S4b; third-party binary libraries remain image dependencies"
+}
