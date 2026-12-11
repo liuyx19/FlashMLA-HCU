@@ -1,121 +1,78 @@
-# FlashMLA-HCU
+# FlashMLA-HCU · S4b 八卡 Attention 重放
 
-FlashMLA-HCU 是面向 Hygon DCU `gfx936` 的 BF16 稀疏预填充注意力实现。当前版本支持 64 个 query head、1 个 KV head、512 维 QK 和 V，以及 SWA 的 128 个索引槽和 CSA 的 640 个索引槽。调用方提供准备好的 Q、KV 和索引。本库完成稀疏 QK、softmax、PV 及输出写回。模型的索引生成、KV 缓存管理和 decode 使用各自的组件。
+`dev/flashmla-8rank` 以 S4b 使用的 FlashMLA-HCU 提交 `e0f050e3` 为基底，提供 gfx936 稀疏预填充内核和 S4b 八卡模型链路重放。八卡链路从 `MQALayer.forward` 收到的 BF16 hidden states 开始，经过 Q/KV 投影、KV 缓存和 Indexer、CP 取页和通信、attention、inverse RoPE 与 WoA，到 WoB 输出和持久状态更新为止。
 
-[S4b Attention 八卡重放](s4b-attention-8rank/README.md) 提供模型链路入口、64 个真实 case 的索引、八卡运行命令和验证记录。
+| 入口 | 输入 | 测量范围 |
+| --- | --- | --- |
+| `s4b-attention-8rank/run_case.sh` | SCNet 实采的 hidden states、单层权重、KV/Indexer 状态和八卡运行配置 | 单个预填充块、单层的 attention → WoB 完整链路，CP8、attention TP1 |
+| `tests/run_production_suite.py` | 17 个按生产张量形状生成的合成场景，或独立采集的 FlashMLA 张量 | 单卡 FlashMLA 内核，输入是已准备好的 Q、KV 和索引 |
 
-## 文件结构
+## 目录结构
 
-| 路径 | 内容 |
+| 路径 | 用途 |
 | --- | --- |
-| [kernels/gfx93/prefill/sparse/](kernels/gfx93/prefill/sparse/) | gfx936 稀疏 prefill kernel 和编译期布局，主实现是 `phase1.cuh` |
-| [kernels/](kernels/) | softmax、参数定义、类型和编译期辅助工具 |
-| [api/include/](api/include/) 与 [api/launch.cu](api/launch.cu) | C 头文件与 HIP stream 调度入口 |
-| [api/python/flashmla_hcu/](api/python/flashmla_hcu/) | 通过 C ABI 调用的 PyTorch HIP 封装 |
-| [tests/](tests/) | 基础正确性回归，以及面向 DS4.1 生产场景的性能与精度套件 |
-| [third_party/kerutils/](third_party/kerutils/) | 构建所需的上游辅助头文件 |
-| [build.sh](build.sh) | 使用 Hygon DTK 编译共享库 |
-| [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 上游来源、版权和许可 |
+| [s4b-attention-8rank/](s4b-attention-8rank/README.md) | 八卡启动脚本、重放入口、快照解码、用例索引和验证记录 |
+| [kernels/gfx93/prefill/sparse/phase1.cuh](kernels/gfx93/prefill/sparse/phase1.cuh) | gfx936 稀疏预填充主内核 |
+| [api/](api/) | HIP 启动入口、C ABI 和 PyTorch `SparsePrefill` 接口 |
+| [build.sh](build.sh) | 用 Hygon DTK 和 HYTLASS 构建单卡算子库 |
+| [tests/](tests/) | 单卡正确性回归、合成场景基准和算子抓取回放 |
+| [third_party/kerutils/](third_party/kerutils/) | 构建依赖的辅助头文件 |
 
-## 快速开始
+## 八卡真实 case
 
-在可访问海光 `gfx936` DCU 的 Linux 环境中执行以下命令。编译需要 Git、Hygon DTK 的 `aicc` 和 `nm`，测试需要 Python 3.10+ 和 DTK 配套的 HIP 版 PyTorch。用仓库自带的合成用例跑通编译和测试，无需 DeepSeek 权重或 SGLang 服务。
+**16 个固定 token ID 的单请求长度 × 4 种模式 = 64 个 case。** 每个 case 取最后一个预填充块中的一个代表层，包含 rank0–rank7 共八份快照，全套 512 份。长度单位为 token。
 
-### 1. 拉取并编译
+```text
+4096    4099    8192     8193
+16384   16385   32768    32769
+65536   65539   130000   131072
+260000  262144  262147   524288
+```
 
-```sh
-git clone https://github.com/liuyx19/FlashMLA-HCU.git
+| 模式 | `layer_id`（从 0 开始） | 本层行为 |
+| --- | ---: | --- |
+| SWA | 0 | 滑动窗口注意力 |
+| CSA Full | 2 | 生成压缩 KV，运行 Indexer，再做稀疏注意力 |
+| CSA Reuse | 3 | 复用压缩 KV 和已选索引，再做稀疏注意力 |
+| CSA Reindexer | 24 | 复用 layer20 的 KV，重新运行 Indexer，保留尾部调度 |
+
+`tokens` 表示完整请求长度。每个 rank 实际送入该层的行数随预填充块和层调度而变，见 [case-index.json](s4b-attention-8rank/case-index.json)。
+
+## 运行八卡重放
+
+在原 S4b 的 gfx936/DTK 容器环境内使用单节点的八张空闲 DCU，并挂载原 SCNet 交付包。GitHub 分支提供代码与索引。交付包提供真实张量、在线参考输出、冻结的 SGLang 源码及覆盖层、控制文件和已验证的 FlashMLA 库。[运行环境](s4b-attention-8rank/environment.json)
+
+```bash
+git clone --branch dev/flashmla-8rank --single-branch https://github.com/liuyx19/FlashMLA-HCU.git
 cd FlashMLA-HCU
+export S4B_BUNDLE=/experiment/s4b-attention-chain-20261211/repo
+
+python3 "$S4B_BUNDLE/tools/verify_repository.py"
+bash s4b-attention-8rank/run_case.sh "$S4B_BUNDLE" \
+  --case length-4096-v6/layer2 --output check-4k-full
+bash s4b-attention-8rank/run_case.sh "$S4B_BUNDLE" \
+  --suite --warmup 8 --repeats 16 --output suite-8p16
+```
+
+单 case 命令用默认的 0 次预热和 1 次执行。全套命令对每个 case 预热 8 次、正式执行 16 次。每个 case、每个 rank 写一份 JSON，默认目录为 `s4b-attention-8rank/results/<output>/`。`RESULT_ROOT` 可改输出目录，`MASTER_PORT` 可改通信端口。每次运行使用新的 `--output`。快照文件、输出字段和验收口径见 [八卡重放说明](s4b-attention-8rank/README.md)。
+
+## 单卡编译与测试
+
+在仓库根目录执行，环境需要 Hygon DTK 的 `aicc`、`nm` 和 HIP 版 PyTorch。
+
+```bash
 git clone https://github.com/HYGON-AI/hytlass.git third_party/hytlass
 git -C third_party/hytlass checkout --detach 4fad709bb75d1854daca5c3343886b4e2cc2da74
 bash build.sh
+PYTHONPATH=api/python python3 -m unittest discover -s tests -v
+PYTHONPATH=api/python python3 tests/run_production_suite.py --list
+PYTHONPATH=api/python python3 tests/run_production_suite.py --json build/production-suite.json
 ```
 
-默认产物为 `build/libflashmla_hcu.so`。如果 DTK 或 HYTLASS 已经安装在其他位置，可通过 `AICC` 和 `HYTLASS_ROOT` 指定路径。Python 接口默认加载该产物，也支持显式库路径或 `FLASHMLA_HCU_LIBRARY` 环境变量。
+`bash build.sh` 默认输出 `build/libflashmla_hcu.so`。单卡基准用 `--library` 指定候选库，用 `--baseline-library` 做同输入对照。八卡 `run_case.sh` 的库由交付包内的 `runtime/controls/suite-plan.json` 指定，会校验二进制 SHA-256。
 
-### 2. 运行正确性回归
+单卡 `SparsePrefill` 接受连续 BF16 `q[Q,64,512]`、BF16 `kv[K,1,512]` 和 INT32 `indices[Q,1,128或640]`，以及可选的 `sink`、`lengths` 与缩放系数，返回 attention 输出、每头最大分数和 LSE。独立算子抓取的 `--manifest` 与八卡 `case-index.json` 使用不同格式。[C ABI](api/include/flashmla_hcu.h) · [单卡基准实现](tests/run_production_suite.py)
 
-在仓库根目录运行以下命令。测试在 DCU 上执行算子，与 CPU 参考结果比对。出现 `skipped ... needs gfx936` 或 `needs a gfx936 HIP GPU` 时，检查 PyTorch 是否为 HIP 构建，以及当前进程是否能看到 `gfx936` 设备。
+## 已有验证
 
-```sh
-PYTHONPATH=api/python python -m unittest discover -s tests -v
-```
-
-### 3. 运行性能与精度套件
-
-首次使用可以直接测试上一步编译出的库。终端显示逐例精度和耗时，JSON 保存原始样本和汇总。
-
-```sh
-PYTHONPATH=api/python python tests/run_production_suite.py \
-  --json build/production-suite.json
-```
-
-可用 `--list` 查看场景名称，重复传入 `--case NAME` 运行指定场景。用 `--device N` 选择当前进程可见的第 N 张卡，默认使用 0 号卡。
-
-## DS4.1 Prefill 场景、版本对比与真实回放
-
-对采用本库 BF16 Prefill 接口的部署，64 个 Q head、1 个 KV head、512 维、张量类型以及每条分支的索引槽宽固定。`query_rows` 是本次调用的新 query 行数，随 chunk、尾块、前缀命中、批处理和上下文并行方式变化。`kv_rows` 是拼接后的 BF16 工作区行数，随各请求的 SWA 窗口并集和 CSA 历史 gather 变化。`indices` 的值是工作区行号，每条 query 的有效槽数可小于 128 或 640。CSA Full 和 Reuse 的索引在模型侧准备，这两种模式使用相同的 CSA 张量接口。
-
-`unittest` 保留原有正确性回归，包含短提示、混合前缀、空索引行、`sink`、`lengths`，以及 `Tkv=65,536` 和 `131,072` 两侧的分派检查。
-
-`run_production_suite.py` 默认生成 17 个 **按生产形状建模的合成场景**。它覆盖 SWA 的混合短请求和 CP8 整块及尾块，C2 的历史从欠满到满载、Full/Reuse 的 `lengths` 签名、长历史整块及尾块、混合并发，还有第 20 层 C1 的大工作区。512K 场景按服务形状建模，并有扫描前缀内 `-1` 和空 padding 行压力用例。默认等权，用于对比同一套形状的版本变化。
-
-### 对比基线和候选
-
-在改动 kernel 之前编译并保留基线库。完成改动后编译候选库，再用两个库跑同一套输入。两个库均使用本仓库的 C ABI。
-
-```sh
-bash build.sh build/baseline.so   # 在优化前执行并保留这个文件
-bash build.sh build/candidate.so  # 在完成改动后执行
-PYTHONPATH=api/python python tests/run_production_suite.py \
-  --baseline-library build/baseline.so --library build/candidate.so \
-  --json build/production-suite.json
-```
-
-### 回放真实生产输入
-
-使用 `--manifest` 读取自己抓取的 `.pt` 文件。捕获文件沿用 DS4.1 抽取脚本格式，即 `inputs` 包含 `q`、`kv`、`indices`、`sm_scale` 和原调用有传入的 `attn_sink`、`topk_length`，`outputs` 依次包含注意力输出、最大分数和 LSE。文件路径相对清单，`sha256` 可选。权重使用相同观测窗口内该代表用例对应的调用次数。`weight_basis` 记录来源。下面的 JSON 用于说明清单格式，运行时填入实际抓取文件和权重。
-
-```json
-{
-  "weight_basis": "示例权重，实际使用时填写线上 trace 的采样窗口与计数",
-  "cases": [
-    {"name": "c2-full-tail-r0", "group": "CSA-C2", "file": "n260000-c260000-l2-r0.pt", "weight": 1},
-    {"name": "c1-tail-r0", "group": "CSA-C1", "file": "n260000-c260000-l20-r0.pt", "weight": 1}
-  ]
-}
-```
-
-```sh
-PYTHONPATH=api/python python tests/run_production_suite.py \
-  --manifest /path/to/captures.json \
-  --baseline-library build/baseline.so --library build/candidate.so \
-  --json build/production-replay.json
-```
-
-### 结果怎么看
-
-终端打印逐例正确性、候选和基线耗时。JSON 还保存输出、最大分数及 LSE 的误差、失败位置、有效 Q/KV 对数、P50/P95、A/A 波动、配对胜数及原始计时。设备侧执行完整输入，CPU FP64 用现有容差抽查选定 query 行。有基线库或线上抓取输出时，另外逐元素做全量位级比对。测试默认 5 次预热、31 组轮转，每组每臂 5 次单调用 HIP Graph 重放，GPU event 计时排除数据准备和上卡传输。精度失败会返回非零状态，并且不生成该范围的有效汇总。
-
-加权耗时按 `Σ(调用次数 × 单次 P50)` 计算，报告同时列出 SWA、C2、C1 和逐例可分辨回退。总收益高于加权 A/A 波动且无可分辨的单例回退，可作为候选通过代表性算子筛选的证据。单卡回放的计时边界止于 FlashMLA。端到端 TTFT 的验收仍需在 SGLang 中验证实际命中、CP 最慢 rank、上下游重叠及完整请求。
-
-## 调用
-
-从仓库根目录用 `PYTHONPATH=api/python python example.py` 执行下面的 Python 示例。
-
-```python
-import torch
-from flashmla_hcu import SparsePrefill
-
-prefill = SparsePrefill()
-q = torch.randn(16, 64, 512, device="cuda", dtype=torch.bfloat16)
-kv = torch.randn(512, 1, 512, device="cuda", dtype=torch.bfloat16)
-indices = torch.randint(512, (16, 1, 128), device="cuda", dtype=torch.int32)
-output, maximum, lse = prefill(q, kv, indices, scale=512**-0.5)
-```
-
-传入的张量需连续且位于同一设备。无效索引用负数或超出 KV 行数的值表示。可选的 `lengths` 为每个 query 的有效索引槽数，范围为 0 到 top-k。可选的 `sink` 参与输出归一化。返回的 `maximum` 和 `lse` 是加入 sink 前的统计量。Python 入口跟随 PyTorch 当前 HIP stream。C 调用方可参考 [flashmla_hcu.h](api/include/flashmla_hcu.h)。
-
-## 保留的优化
-
-该版本以公开上游源码为开发起点，保留 R20 的 kernel 及后续验证的成对 LDS 读取、连续向量写回和长历史 CSA 分片缩放。
+64 个真实 case 均完成首轮八卡重放。SWA、CSA Reindexer 的 WoB 输出逐字节一致。4k 的 CSA Full 和 Reuse 在八卡上的 FlashMLA 输入逐字节一致，同一 FlashMLA 二进制固定输入重复运行可出现输出差异。首轮耗时含初始化与 JIT，热态计时以独立复测结果为准。这里测量的是已准备好输入后的局部链路，端到端 TTFT 仍需在服务上测量。[验证摘要](s4b-attention-8rank/validation-summary.json) · [FlashMLA 重复调用对照](s4b-attention-8rank/flashmla-repeatability.json)
