@@ -179,4 +179,28 @@ public:
     static void run(const SparseAttnFwdParams &params);
 };
 
+
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>
+class KernelTemplate_2x2_SinglePass {
+public:
+    static constexpr int D_Q = 512;
+    static constexpr int D_K = 512;
+    static constexpr int D_V = 512;
+    static constexpr int kNWarps = 4;
+    static constexpr int B_H = 64;
+    static constexpr int B_TOPK = 16;
+    static constexpr int NUM_THREADS = kNWarps * 64;
+    using Element = hytlass::bfloat16_t;
+    using elem_type = Element;
+    using ElementAccum = float;
+    using index_t = int64_t;
+    static constexpr int kBlockM = B_H;
+    static constexpr int kBlockN = B_TOPK;
+    static constexpr int kHeadDim = 512;
+    static constexpr int kHeadDimV = 512;
+
+    static __device__ __forceinline__ void devfunc(const SparseAttnFwdParams &params);
+    static void run(const SparseAttnFwdParams &params);
+};
+
 };

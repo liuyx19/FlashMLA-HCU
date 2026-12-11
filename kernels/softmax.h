@@ -161,7 +161,7 @@ __forceinline__ __device__ void scale_apply_exp2(Tensor<Engine0, Layout0> &tenso
 template <int kNRows>
 struct Softmax {
     using TensorT = decltype(make_tensor<float>(Shape<Int<kNRows>>{}));
-    TensorT row_max, row_sum;
+    TensorT row_max, row_max_soft, row_sum;
     __forceinline__ __device__ Softmax() {};
     
     template<bool Is_first, bool Check_inf=false, bool is_tp1=false, typename Tensor0, typename Tensor1, typename Tensor2>
@@ -747,6 +747,57 @@ struct Softmax {
         }
     };
 
+
+    template<bool Is_first, bool Check_inf=false, typename Tensor0>
+    __forceinline__ __device__ void softmax_rescale_o_prefill_4x1_delayed(
+        Tensor0& scores, v4f* acc_o, float softmax_scale_log2, float rescale_thres_log2
+    ) {
+        static_assert(decltype(size<0>(scores))::value == kNRows);
+        if constexpr (Is_first) {
+            flash::template reduce_max</*zero_init=*/true>(scores, row_max);
+            #pragma unroll
+            for (int mi = 0; mi < size(row_max); ++mi) {
+                row_max_soft(mi) = row_max(mi);
+            }
+            flash::scale_apply_exp2(scores, row_max_soft, softmax_scale_log2);
+            flash::reduce_sum</*zero_init=*/true>(scores, row_sum);
+        } else {
+            flash::template reduce_max</*zero_init=*/false>(scores, row_max);
+            bool need_rescale = false;
+            #pragma unroll
+            for (int mi = 0; mi < size(row_max); ++mi) {
+                float cur_max = row_max(mi);
+                float soft_max = row_max_soft(mi);
+                bool prev_was_inf = (soft_max == -INFINITY);
+                bool cur_valid = (cur_max != -INFINITY);
+                float diff_log2 = (cur_max - soft_max) * softmax_scale_log2;
+                if (cur_valid && (prev_was_inf || diff_log2 > rescale_thres_log2)) {
+                    need_rescale = true;
+                }
+            }
+            if (__any(need_rescale)) {
+                float scores_scale = 1.0f;
+                #pragma unroll
+                for (int mi = 0; mi < size(row_max); ++mi) {
+                    float cur_max = !Check_inf
+                        ? row_max(mi)
+                        : (row_max(mi) == -INFINITY ? 0.0f : row_max(mi));
+                    float prev_soft = row_max_soft(mi);
+                    scores_scale = __builtin_amdgcn_exp2f((prev_soft - cur_max) * softmax_scale_log2);
+                    row_max_soft(mi) = row_max(mi);
+                    row_sum(mi) *= scores_scale;
+                }
+                const v4f sv = {scores_scale, scores_scale, scores_scale, scores_scale};
+                #pragma unroll
+                for (int i = 0; i < 32; i++) {
+                    acc_o[i] *= sv;
+                }
+            }
+            flash::scale_apply_exp2(scores, row_max_soft, softmax_scale_log2);
+            flash::reduce_sum</*zero_init=*/false>(scores, row_sum);
+        }
+    };
+
     template<bool Is_dropout=false, bool Split=false>
     __forceinline__ __device__ TensorT normalize_softmax_lse_prefill_4x1(v4f *acc_o, float softmax_scale, float rp_dropout=1.0) {
         SumOp<float> sum_op;
@@ -772,6 +823,27 @@ struct Softmax {
                     acc_o[i] *= sv;
                 }
             }        
+        }
+        return lse;
+    };
+
+
+    template<bool Is_dropout=false, bool Split=false>
+    __forceinline__ __device__ TensorT normalize_softmax_lse_prefill_4x1_delayed(v4f *acc_o, float softmax_scale, float rp_dropout=1.0) {
+        SumOp<float> sum_op;
+        quad_allreduce_(row_sum, row_sum, sum_op);
+        TensorT lse = make_fragment_like(row_sum);
+        #pragma unroll
+        for (int mi = 0; mi < 1; ++mi) {
+            float sum = row_sum(mi);
+            float inv_sum = (sum == 0.f || sum != sum) ? 1.f : 1.f / sum;
+            lse(mi) = (sum == 0.f || sum != sum) ? (Split ? -INFINITY : INFINITY) : row_max_soft(mi) * softmax_scale + __logf(sum);
+            float scale = !Is_dropout ? inv_sum : inv_sum * rp_dropout;
+            const v4f sv = {scale, scale, scale, scale};
+            #pragma unroll
+            for (int i = 0; i < 32; i++) {
+                acc_o[i] *= sv;
+            }
         }
         return lse;
     };
