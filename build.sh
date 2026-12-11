@@ -29,8 +29,11 @@ trap 'rm -f -- "$tmp"' EXIT
     -I"$root/api/include" -I"$root/kernels" -I"$hytlass/include" \
     -I"$root/third_party/kerutils/include" "$root/api/launch.cu" -o "$tmp"
 
-if ! nm -D --defined-only "$tmp" | awk '$3 == "flashmla_hcu_sparse_prefill" { found=1 } END { exit !found }'; then
-    echo "The compiler output lacks the FlashMLA-HCU C API symbol." >&2
+if ! nm -D --defined-only "$tmp" | awk '
+    $3 == "flashmla_hcu_sparse_prefill" { public_api=1 }
+    $3 == "scnet_sparse_prefill" { replay_api=1 }
+    END { exit !(public_api && replay_api) }'; then
+    echo "The compiler output lacks the FlashMLA public or replay C API symbol." >&2
     exit 1
 fi
 mv -- "$tmp" "$out"

@@ -47,3 +47,13 @@ extern "C" int flashmla_hcu_sparse_prefill(
     }
     return static_cast<int>(hipGetLastError());
 }
+
+// Compatibility entry used by the S4b attention replay loader.
+extern "C" int scnet_sparse_prefill(
+    void *q, void *kv, int32_t *indices, float *sink, int32_t *lengths,
+    void *out, float *maximum, float *lse, int query_rows, int kv_rows,
+    int topk, float scale, uintptr_t stream) {
+    return flashmla_hcu_sparse_prefill(q, kv, indices, sink, lengths, out,
+                                      maximum, lse, query_rows, kv_rows,
+                                      topk, scale, stream);
+}

@@ -17,18 +17,40 @@ if args.warmup < 0 or args.repeats < 1:
 if Path(args.output).name != args.output or args.output in ('', '.', '..'):
  parser.error('output must be a single new run name')
 rank=int(os.environ.get('RANK','0'));world=int(os.environ.get('WORLD_SIZE','1'))
-case_names=sorted({str(f.parent.parent.relative_to(repo/'cases')) for f in (repo/'cases').glob('length-*-v6/layer*/rank0/expected_state.pkl')},key=lambda s:(int(s.split('/')[0].split('-')[1]),int(s.split('/')[1][5:]))) if args.suite else [args.case]
+if world != 8:
+ parser.error('The captured attention chain requires eight ranks')
+if args.suite:
+ rows=json.loads((repo/'case-manifest.json').read_bytes())['rows']
+ case_names=[f"length-{row['length']}-v6/layer{row['layer']}" for row in rows]
+else:
+ case_names=[args.case]
 case=repo/'cases'/case_names[0]/('rank%d'%rank)
 metadata=json.loads((case/'metadata.json').read_bytes())
-for k,v in metadata['environment'].items():os.environ[k]=v
-os.environ['OMP_NUM_THREADS']='1'
-os.environ['SGLANG_ONE_VISIBLE_DEVICE_PER_PROCESS']='1'
-os.environ['ROCR_VISIBLE_DEVICES']=os.environ['LOCAL_RANK']
-os.environ['HIP_VISIBLE_DEVICES']='0'
-os.environ['CUDA_VISIBLE_DEVICES']='0'
-import socket
-os.environ['SGLANG_HOST_IP']='127.0.0.1'
-os.environ['SCNET_SUBCHAIN_ROOT']=str(repo/'runtime/controls')
+env_file=os.environ.get('FLASHMLA_REPLAY_ENV_FILE')
+if env_file is None:
+ parser.error('Use run_case.sh to prepare portable replay controls')
+overrides=json.loads(Path(env_file).read_bytes())
+excluded={
+ 'NCCL_TOPO_FILE', 'NCCL_NET_PLUGIN', 'NCCL_IB_HCA', 'NCCL_SOCKET_IFNAME',
+ 'SCNET_C1_ROUTE_DIR', 'SCNET_SEVEN_ROOT',
+}
+for key in excluded:
+ os.environ.pop(key,None)
+for key,value in metadata['environment'].items():
+ if key in excluded or key in overrides:
+  continue
+ if value.startswith('/') and key!='HIP_PATH':
+  raise ValueError(f'Unexpected captured path for {key}: {value}')
+ os.environ[key]=value
+os.environ.update(overrides)
+devices=os.environ['FLASHMLA_REPLAY_DEVICES'].split(',')
+os.environ.update(
+ OMP_NUM_THREADS='1', SGLANG_ONE_VISIBLE_DEVICE_PER_PROCESS='1',
+ ROCR_VISIBLE_DEVICES=devices[int(os.environ['LOCAL_RANK'])],
+ HIP_VISIBLE_DEVICES='0', CUDA_VISIBLE_DEVICES='0',
+ SGLANG_HOST_IP='127.0.0.1', NCCL_SOCKET_IFNAME='lo', NCCL_IB_DISABLE='1',
+ NCCL_NET='Socket',
+)
 sys.path[:0]=[str(repo/'runtime/overlay-p'),str(repo/'runtime/vendor'),
               str(source_root/'python'),str(source_root/'src'),str(repo/'python')]
 import torch,cloudpickle
@@ -120,7 +142,10 @@ try:
     del expected_state,actual_state
    print('RESULT',case_name,rank,records[-1],flush=True)
    del state,result,reference,delta;gc.collect();torch.cuda.empty_cache()
-  (outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)).write_text(json.dumps(dict(rank=rank,case=case_name,records=records),indent=2))
+  result_file=outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)
+  result_file.write_text(json.dumps(dict(rank=rank,case=case_name,records=records,
+      flashmla_library_sha256=plan['flashmla_r20']['library_sha256'],
+      flashmla_source_revision=plan['flashmla_r20']['source_revision']),indent=2))
  torch.distributed.barrier()
 finally:
  torch.distributed.destroy_process_group()
