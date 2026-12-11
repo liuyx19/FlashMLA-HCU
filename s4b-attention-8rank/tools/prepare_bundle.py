@@ -77,15 +77,13 @@ def seal(bundle):
         copy(Path(three['dir'])/'score.so', 'dg-three/score.so', three['hash']['score.so'])
         copy(Path(three['mhc_dir'])/three['mhc'], f"dg-three/{three['mhc']}", three['hash'][three['mhc']])
 
-        original_library = runtime/'flashmla/candidate.so'
-        if sha256(original_library) != flash['library_sha256']:
-            raise ValueError('Captured FlashMLA binary hash mismatch')
         # The worker installs only the standalone attention and score hooks.
         # Training, MoE installation, request audits, and service controls
         # are outside this replay boundary.
         flash.pop('parent_plan', None)
-        flash.update(library='runtime/flashmla/candidate.so', install_ack=None,
-                     library_ack=None, witness=None, allow_library_load=False)
+        flash.pop('library', None)
+        flash.pop('library_sha256', None)
+        flash.update(install_ack=None, library_ack=None, witness=None, allow_library_load=False)
         for key in ('mhc_parent', 'mhc_dir', 'out'):
             three.pop(key, None)
         three['dir'] = 'dg-three'

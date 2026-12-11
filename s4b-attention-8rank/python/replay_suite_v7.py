@@ -108,7 +108,16 @@ chain_codec.Reader.find_class=find_class
 from sglang.srt.model_executor.forward_context import ForwardContext,forward_context
 import subchain_runtime as control
 plan=control.spec();flash=control.plugin('FLASHMLA-R20',plan)
-flash.library(dict(plan['flashmla_r20'],allow_library_load=True,library_ack=None),torch.device('cuda',torch.cuda.current_device()));flash.setup()
+flash.library(dict(plan['flashmla_r20'],allow_library_load=True,library_ack=None),torch.device('cuda',torch.cuda.current_device()))
+native_flash_invoke=flash.invoke
+source_flash_calls=0
+def count_source_flash(spec, values):
+ global source_flash_calls
+ result=native_flash_invoke(spec, values)
+ source_flash_calls+=1
+ return result
+flash.invoke=count_source_flash
+flash.setup()
 dg=control.plugin('DG-THREE',plan)
 import r14_attention_live_entry as scores
 scores.compute_score=dg.wrap_score(scores.compute_score)
@@ -139,6 +148,7 @@ try:
    reference=torch.load(case/'expected.pt',map_location='cuda',weights_only=True)
    torch.cuda.synchronize();torch.distributed.barrier()
    start=torch.cuda.Event(enable_timing=True);end=torch.cuda.Event(enable_timing=True)
+   flash_calls_before=source_flash_calls
    start.record();wall=time.perf_counter()
    with torch.inference_mode(),forward_context(ForwardContext(state['backend'])):
     result=attention_chain.run(state)
@@ -146,6 +156,7 @@ try:
    if not isinstance(result,torch.Tensor):result=result.x
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
+   records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
    if i==0 or i==args.warmup+args.repeats-1:
     expected_state=chain_codec.load(case/'expected_state.pkl',repo,device='cpu',groups=groups)
     actual_state=chain_codec.functional_state(state['layer'],state['backend'].token_to_kv_pool,state['backend'])

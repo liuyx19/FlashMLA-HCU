@@ -80,7 +80,7 @@ def check_case_layout(bundle, manifest, selected):
     return checked
 
 
-def write_controls(work, bundle, portable, manifest, library, digest, capture_topology, custom_library):
+def write_controls(work, bundle, portable, manifest, library, digest, capture_topology):
     # The overlay opens these mmaps with r+b. Use a fresh copy per invocation,
     # so separate users/runs can mount the same bundle read-only.
     controls = work/'controls'
@@ -96,9 +96,8 @@ def write_controls(work, bundle, portable, manifest, library, digest, capture_to
     if capture_topology:
         environment['NCCL_TOPO_FILE'] = str(controls/'settings/capture-topology.xml')
     plan = read_json(portable/'plan.json')
-    plan['flashmla_r20'].update(library=str(library), library_sha256=digest)
-    if custom_library:
-        plan['flashmla_r20']['source_revision'] = 'local-sha256:'+digest
+    plan['flashmla_r20'].update(library=str(library), library_sha256=digest,
+                               source_revision='local-build-sha256:'+digest)
     plan['three'].update(dir=str(portable/'dg-three'), mhc_dir=str(portable/'dg-three'))
     (controls/'suite-plan.json').write_text(json.dumps(plan, indent=2)+'\n', encoding='utf-8')
     (work/'environment.json').write_text(json.dumps(environment)+'\n', encoding='utf-8')
@@ -134,7 +133,8 @@ def main():
     parser.add_argument('--warmup', type=int, default=0)
     parser.add_argument('--repeats', type=int, default=1)
     parser.add_argument('--output', default='prototype-replay')
-    parser.add_argument('--flashmla-library', type=Path, help='Compatible .so built with this branch')
+    parser.add_argument('--flashmla-library', type=Path,
+                        help='Alternative source build (default: checkout/build/libflashmla_hcu.so)')
     parser.add_argument('--indexer-score-library', type=Path,
                         help='Optional compatible dg_hist_score shared library')
     parser.add_argument('--capture-topology', action='store_true', help='Use the archived RCCL topology XML')
@@ -149,20 +149,19 @@ def main():
     bundle = args.bundle.resolve(strict=True)
     portable, manifest = verified_layout(bundle)
     checked = check_case_layout(bundle, manifest, None if args.suite else args.case)
-    captured = read_json(portable/'plan.json')['flashmla_r20']
-    library = (args.flashmla_library.resolve(strict=True) if args.flashmla_library else
-               bundle_path(bundle, captured['library']))
+    library = (args.flashmla_library or root.parent/'build/libflashmla_hcu.so').resolve()
+    if library.is_relative_to(bundle):
+        parser.error('FlashMLA must be built from source outside the replay data bundle')
+    if not library.is_file():
+        parser.error(f'Missing FlashMLA source build: {library}. Run bash build.sh in the checkout.')
     digest = sha256(library)
-    if args.flashmla_library is None and digest != captured['library_sha256']:
-        raise ValueError('Bundle FlashMLA library differs from the captured version')
     print(json.dumps({'bundle': str(bundle), 'cases': checked, 'rank_shards': checked * 8,
                       'flashmla_library': str(library), 'flashmla_sha256': digest}), flush=True)
     result_root = Path(os.environ.get('RESULT_ROOT', root/'results')).resolve()
     environment = dict(os.environ)
     with TemporaryDirectory(prefix='flashmla-cp8-') as directory:
         work = Path(directory).resolve()
-        write_controls(work, bundle, portable, manifest, library, digest,
-                       args.capture_topology, args.flashmla_library is not None)
+        write_controls(work, bundle, portable, manifest, library, digest, args.capture_topology)
         if args.indexer_score_library:
             score = args.indexer_score_library.resolve(strict=True)
             score_dir = work/'dg-three'

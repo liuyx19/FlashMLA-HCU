@@ -1,6 +1,22 @@
 # FlashMLA-HCU · 八卡 Attention 独立重放
 
-`dev/flashmla-8rank` 以 S4b 使用的 FlashMLA-HCU `e0f050e3` 为基底，提供 gfx936 稀疏预填充源码和 CP8 模型链路重放。八卡链路使用真实快照，从进入 `MQALayer.forward` 的 BF16 hidden states 开始，执行 Q/KV 投影、KV/Indexer 准备、CP 取页和通信、attention、inverse RoPE 与 WoA，最后产出 WoB 输出并更新持久状态。
+`dev/flashmla-8rank` 包含 gfx936 稀疏预填充源码和 S4b Attention 链路。**八卡重放默认加载当前 checkout 的 `build/libflashmla_hcu.so`**。修改 kernel 后重新执行 `bash build.sh`，再运行相同 case 即可验证改动。
+
+## 链路边界
+
+输入是已经完成上游 mHC 和输入归一化、进入 `MQALayer.forward` 的 BF16 hidden states `x`，以及位置、批次信息、单层权重和调用前的 KV/Indexer/CP 状态。输出是 **WoB 投影结果**，同时比较本层留下的 KV 和 Indexer 状态。
+
+```text
+BF16 hidden states + 位置、批次与缓存状态
+  → Q/KV 投影、归一化与 RoPE
+  → KV 写入、压缩器与 Indexer（按层模式执行）
+  → CP 取页、广播/gather、等待与 KV 工作区准备
+  → SWA/CSA attention
+  → inverse RoPE → WoA → WoB
+  → WoB 输出 + 下游使用的 KV/Indexer 状态
+```
+
+执行单位是单个预填充块中的一个代表层。拓扑为 CP8、attention TP1。测量从输入就绪开始，完整请求 TTFT 另在服务中测量。
 
 | 入口 | 输入与范围 |
 | --- | --- |
@@ -11,7 +27,9 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| [s4b-attention-8rank/](s4b-attention-8rank/README.md) | 八卡启动脚本、快照重放、用例索引和验证记录 |
+| [s4b-attention-8rank/](s4b-attention-8rank/README.md) | 八卡启动方法、快照格式、用例索引和验证记录 |
+| [s4b-attention-8rank/chain_source/](s4b-attention-8rank/chain_source/README.md) | hidden states 到 WoB 的可编辑源码、生产变换和分阶段索引 |
+| [s4b-attention-8rank/python/](s4b-attention-8rank/python/) | 运行环境准备、八卡重放、状态恢复和输出校验 |
 | [kernels/gfx93/prefill/sparse/phase1.cuh](kernels/gfx93/prefill/sparse/phase1.cuh) | gfx936 稀疏预填充主内核 |
 | [api/](api/) | HIP 启动入口、C ABI 和 PyTorch `SparsePrefill` 接口 |
 | [build.sh](build.sh) | 用 Hygon DTK 和 HYTLASS 构建共享库 |
@@ -22,7 +40,7 @@
 
 完整链路的可编辑源码位于 `s4b-attention-8rank/chain_source/`。从 `sglang/srt/models/deepseek_v4.py` 中的 `MQALayer` 开始，沿 attention backend、压缩与 Indexer、CP/KV 以及 WoA/WoB 投影定位。生产导入变换位于 `overlay/`，FlashMLA 和 DG-THREE 的调度封装位于 `plugins/`。八卡启动时会将这些源码放入临时运行目录。可以直接修改 Git checkout，再用同一批真实 case 验证。 [各阶段源码索引](s4b-attention-8rank/chain_source/README.md)
 
-## 构建候选库
+## 拉取与编译
 
 在有 `aicc` 和 `nm` 的 Hygon DTK 环境中执行：
 
@@ -34,31 +52,30 @@ git -C third_party/hytlass checkout --detach 4fad709bb75d1854daca5c3343886b4e2cc
 bash build.sh
 ```
 
-`build/libflashmla_hcu.so` 同时导出单卡 API 和八卡重放使用的兼容入口。同一个构建产物可传给以下两套测试。单卡 API 接受 BF16 `q[Q,64,512]`、BF16 `kv[K,1,512]`、INT32 `indices[Q,1,128或640]`，以及可选的 `sink`、`lengths` 和缩放系数，返回 attention 输出、最大分数和 LSE。 [C ABI](api/include/flashmla_hcu.h)
+`build/libflashmla_hcu.so` 同时导出单卡 API `flashmla_hcu_sparse_prefill` 和八卡重放兼容入口 `scnet_sparse_prefill`。可以通过 `HYTLASS_ROOT` 指定已准备好的相同版本头文件。 [C ABI](api/include/flashmla_hcu.h)
 
 ## 独立八卡重放
 
-准备一套兼容的 gfx936/DTK 运行镜像、单节点八张空闲 DCU，以及包含 `runtime/standalone/manifest.json` 的独立数据包。包内提供真实张量、通用 SGLang 运行依赖、原生算子和重放配置。可编辑链路源码由本 checkout 提供。可将整个数据包放在任意可读目录，模型服务无需启动。环境版本和容器挂载方式见 [八卡重放说明](s4b-attention-8rank/README.md) 与 [运行环境](s4b-attention-8rank/environment.json)。
+准备兼容的 gfx936/DTK 环境、单节点八张空闲 DCU，以及包含 `runtime/standalone/manifest.json` 的独立数据包。包内提供真实张量、通用 SGLang 运行组件、WoA/WoB 等原生算子依赖和控制配置。FlashMLA 由上一步的源码构建提供，模型服务无需启动。 [容器挂载与快照格式](s4b-attention-8rank/README.md) · [运行环境](s4b-attention-8rank/environment.json)
 
 ```bash
 export REPLAY_BUNDLE=/path/to/attention-bundle
 
-# 检查数据包和默认 FlashMLA 库，无需 GPU
+# 检查全套 case、仓库源码和已编译产物，无需 GPU
 bash s4b-attention-8rank/run_case.sh "$REPLAY_BUNDLE" --suite --check-only
 
-# 用包内的 FlashMLA 库重放一个 CSA Full case
+# 用当前 checkout 的构建产物做一次八卡 SWA 功能检查
 bash s4b-attention-8rank/run_case.sh "$REPLAY_BUNDLE" \
-  --case length-4096-v6/layer2 --output baseline-4k-full
+  --case length-4096-v6/layer0 --output check-4k-swa
 
-# 用本分支编译的候选库，跑完整集合，每个 case 8 次预热和 16 次正式执行
+# 跑完整矩阵，每个 case 8 次预热、16 次正式执行
 bash s4b-attention-8rank/run_case.sh "$REPLAY_BUNDLE" \
-  --flashmla-library build/libflashmla_hcu.so \
-  --suite --warmup 8 --repeats 16 --output candidate-8p16
+  --suite --warmup 8 --repeats 16 --output suite-8p16
 ```
 
-结果默认在 `s4b-attention-8rank/results/<output>/`，每个 case、每个 rank 一份 JSON。每次使用新的 `--output`。`RESULT_ROOT` 指定可写输出目录，`MASTER_PORT` 指定本机通信端口。选用候选库只替换命中 BF16 稀疏 prefill 入口的调用，其余路径沿用模型分派。
+默认库固定取自当前 checkout。`--flashmla-library` 可指定在数据包之外另外编译的同 ABI 库。缺少构建产物时，启动器会提示先编译。每次使用新的 `--output`，结果默认写到 `s4b-attention-8rank/results/<output>/`。`RESULT_ROOT` 可以指定可写目录。逐 rank 结果记录库的 SHA-256 和 `source_flashmla_calls`，通过调用次数确认是否命中仓库编译的 BF16 稀疏 prefill kernel。其他 attention 形状由模型原有路径处理。
 
-## 真实用例矩阵
+## 测试矩阵
 
 **16 个固定 token ID 的单请求长度 × 4 种模式，共 64 个 case、512 个 rank 分片。** 每个 case 保留最后一个预填充块的一个代表层。每 rank 实际行数见 [用例索引](s4b-attention-8rank/case-index.json)。
 
@@ -76,9 +93,11 @@ bash s4b-attention-8rank/run_case.sh "$REPLAY_BUNDLE" \
 | CSA Reuse | 3 | 复用压缩 KV 和已选索引 |
 | CSA Reindexer | 24 | 复用 layer20 的 KV，重新运行 Indexer，保留尾部调度 |
 
-64 个 case 的历史首轮执行和 4k 的 FlashMLA 同输入重复调用结果见 [验证摘要](s4b-attention-8rank/validation-summary.json) 与 [重复调用记录](s4b-attention-8rank/flashmla-repeatability.json)。迁移后的热态计时需用本页命令采集。
+`--case` 使用索引中的 `case` 字段，例如 130000 token 的 CSA Full 是 `length-130000-v6/layer2`。采集范围是固定 ID 的单请求最后块，行数随块和层而变。64 个 case 的历史首轮执行与 4k 固定输入重复调用记录用于解释正确性口径。 [历史验证摘要](s4b-attention-8rank/validation-summary.json) · [重复调用记录](s4b-attention-8rank/flashmla-repeatability.json)
 
 ## 单卡算子测试
+
+单卡测试只需要 gfx936、编译产物和 HIP 版 PyTorch。单元测试包含 7 项，性能套件默认生成 17 个合成场景。
 
 ```bash
 PYTHONPATH=api/python python3 -m unittest discover -s tests -v

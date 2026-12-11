@@ -18,7 +18,7 @@
 
 部分保留优化由导入变换应用。如果修改了变换定位的语句，也需要修改 `overlay/` 中对应的定位逻辑。重放在导入时遇到无法匹配的变换会报错。
 
-FlashMLA 内核改动使用根目录 `build.sh` 编译，再通过 `--flashmla-library` 传入。DG-THREE 历史打分的 HIP 源码位于 [native/dg_hist_score/](native/dg_hist_score/)，可在 Hygon DTK 下编译并重放：
+FlashMLA 内核改动使用根目录 `build.sh` 编译。重放默认使用生成的 `build/libflashmla_hcu.so`，也可用 `--flashmla-library` 指定另一个本地构建。DG-THREE 历史打分的 HIP 源码位于 [native/dg_hist_score/](native/dg_hist_score/)，可在 Hygon DTK 下编译并重放：
 
 ```bash
 mkdir -p build
