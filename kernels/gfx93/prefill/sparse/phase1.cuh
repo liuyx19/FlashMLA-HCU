@@ -2289,8 +2289,9 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         const int q_col_base = (d_grp << 9) + ((lane_idx >> 4) << 4);
         #pragma unroll
         for (int c = 0; c < 8; ++c) {
-            q_reg[0][c].data_128 = __builtin_amdgcn_buffer_load_dwordx4(global_addr_q, q_row_own,  q_col_base + (c << 6), false, false);
-            q_reg[1][c].data_128 = __builtin_amdgcn_buffer_load_dwordx4(global_addr_q, q_row_peer, q_col_base + (c << 6), false, false);
+            // slc=true: streaming bypass L2 so 256 MiB non-reused Q never evicts shared KV from 8 MB L2
+            q_reg[0][c].data_128 = __builtin_amdgcn_buffer_load_dwordx4(global_addr_q, q_row_own,  q_col_base + (c << 6), false, true);
+            q_reg[1][c].data_128 = __builtin_amdgcn_buffer_load_dwordx4(global_addr_q, q_row_peer, q_col_base + (c << 6), false, true);
         }
     };
 
@@ -2338,12 +2339,15 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         __syncthreads();
 
         valid_count = __builtin_amdgcn_readfirstlane(static_cast<int>(sHist[64]));
+        // Serpentine wave traversal for s_kv <= 100K: odd 240-CTA waves (80 CUs x 3 CTAs/CU) scan sorted
+        // buckets in reverse (63 -> 0) to reuse the hot tail buckets left in 8 MB L2 by the previous wave.
+        const int rev_wave = __builtin_amdgcn_readfirstlane((params.s_kv <= 100000) && (((s_q_idx / 240) & 1) != 0));
         #pragma unroll
         for (int p = 0; p < 3; ++p) {
             const int b = local_bkt[p];
             if (b >= 0) {
-                uint32_t dst_pos = atomicAdd(&sHist[b], 1u);
-                sIdx[dst_pos] = local_idx[p];
+                const int dst_pos = static_cast<int>(atomicAdd(&sHist[b], 1u));
+                sIdx[rev_wave ? (valid_count - 1 - dst_pos) : dst_pos] = local_idx[p];
             }
         }
         __syncthreads();
@@ -2889,7 +2893,7 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
                 __fp16x8_t data = *reinterpret_cast<__attribute__((address_space(3))) __fp16x8_t*>(tile_base_u32 + rd_off);
                 u32x2_t vaddr_o = {static_cast<uint32_t>(row_base + r), static_cast<uint32_t>(g_col_voff)};
                 asm volatile(
-                    "buffer_store_dwordx4 %0, %1, %2, %3 idxen offen\n\t"
+                    "buffer_store_dwordx4 %0, %1, %2, %3 idxen offen slc\n\t"
                     :: "v"(data), "v"(vaddr_o), "s"(rsrc_o), "s"(g_col_soff)
                 );
             }
