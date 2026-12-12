@@ -2217,17 +2217,61 @@ void KernelTemplate_KV32_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICE
 }
 
 
-template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>
-__device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES>::devfunc(const SparseAttnFwdParams &params) {
-    const int tidx = threadIdx.x;
-    const int warp_idx = __builtin_amdgcn_readfirstlane(tidx >> 6);
-    const int lane_idx = tidx & 63;
-    const int m_grp = __builtin_amdgcn_readfirstlane(warp_idx >> 1);
-    const int d_grp = __builtin_amdgcn_readfirstlane(warp_idx & 1);
-    const int s_q_idx = blockIdx.y;
-    const int bidh = blockIdx.x;
+static __device__ uint32_t g_2x2_done = 0u;
+static __device__ uint32_t g_2x2_tail = 0u;
+static __device__ uint32_t g_2x2_exit = 0u;
 
+static __device__ __forceinline__ uint32_t load_coherent_u32(const uint32_t* ptr) {
+    uint32_t val;
+    asm volatile("global_load_dword %0, %1, off glc\n\t s_waitcnt vmcnt(0)\n\t"
+                 : "=v"(val) : "v"(ptr) : "memory");
+    return val;
+}
+
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES, bool PERSIST_LOCKSTEP>
+__device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP>::devfunc(const SparseAttnFwdParams &params) {
     extern __shared__ Element smem[];
+    const int bidh = __builtin_amdgcn_readfirstlane(static_cast<int>(blockIdx.x));
+    const int block_y = __builtin_amdgcn_readfirstlane(static_cast<int>(blockIdx.y));
+    const int num_ctas = __builtin_amdgcn_readfirstlane(static_cast<int>(gridDim.y));
+    const int full_waves = PERSIST_LOCKSTEP ? __builtin_amdgcn_readfirstlane(params.s_q / num_ctas) : 1;
+    const int rem_q = PERSIST_LOCKSTEP ? __builtin_amdgcn_readfirstlane(params.s_q - full_waves * num_ctas) : 0;
+
+    int wave_id = 0;
+    while (true) {
+        int s_q_idx = block_y;
+        if constexpr (PERSIST_LOCKSTEP) {
+            if (wave_id < full_waves) {
+                s_q_idx = __builtin_amdgcn_readfirstlane(wave_id * num_ctas + block_y);
+            } else {
+                // Work-steal remaining tail queries (rem_q < 240) immediately without waiting for barrier
+                int claimed = -1;
+                if (rem_q > 0) {
+                    int* s_claim_ptr = reinterpret_cast<int*>(smem);
+                    if (threadIdx.x == 0) {
+                        s_claim_ptr[0] = static_cast<int>(atomicAdd(&g_2x2_tail, 1u));
+                    }
+                    __syncthreads();
+                    claimed = __builtin_amdgcn_readfirstlane(s_claim_ptr[0]);
+                    __syncthreads();
+                }
+                if (claimed < 0 || claimed >= rem_q) {
+                    break;
+                }
+                s_q_idx = __builtin_amdgcn_readfirstlane(full_waves * num_ctas + claimed);
+            }
+        }
+        int tidx_raw = threadIdx.x;
+        if constexpr (PERSIST_LOCKSTEP) {
+            // Prevent LLVM LICM from hoisting VGPR coordinates across persistent wave loop
+            asm volatile("" : "+v"(tidx_raw));
+        }
+        const int tidx = tidx_raw;
+        const int warp_idx = __builtin_amdgcn_readfirstlane(tidx >> 6);
+        const int lane_idx = tidx & 63;
+        const int m_grp = __builtin_amdgcn_readfirstlane(warp_idx >> 1);
+        const int d_grp = __builtin_amdgcn_readfirstlane(warp_idx & 1);
+        {
     Element* const kv_lds = smem; // 16384 B
     const int smem_base_u32 = __builtin_amdgcn_readfirstlane(static_cast<int>(reinterpret_cast<size_t>(smem)));
     const int my_red_u32    = __builtin_amdgcn_readfirstlane(smem_base_u32 + 16384 + (m_grp << 11));
@@ -2296,52 +2340,67 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     };
 
     if constexpr (SORT_INDICES) {
+        // 512-bucket (9-bit) LDS radix partition (sHist[512]=2048B, sWsum[8]=32B, sIdx[640]=2560B inside 16KB kv_lds)
         uint32_t* sHist = reinterpret_cast<uint32_t*>(kv_lds);
-        int* sIdx = reinterpret_cast<int*>(sHist + 128);
-        if (tidx < 64) sHist[tidx] = 0u;
-        __syncthreads();
+        uint32_t* sWsum = sHist + 512;
+        int* sIdx = reinterpret_cast<int*>(sHist + 520);
+        sHist[tidx] = 0u;
+        sHist[tidx + 256] = 0u;
 
-        const int kv_bits = (params.s_kv > 1) ? (32 - __clz(params.s_kv - 1)) : 1;
-        const int shift = (kv_bits > 6) ? (kv_bits - 6) : 0;
-
+        // Overlap gIndices loads with sHist zero-init and first __syncthreads()
         int local_idx[3];
-        int local_bkt[3];
         #pragma unroll
         for (int p = 0; p < 3; ++p) {
             const int pos = tidx + (p << 8);
-            int v = -1;
-            int b = -1;
-            if (pos < eff_topk) {
-                int raw = __ldg(gIndices + pos);
-                if (raw >= 0 && raw < params.s_kv) {
-                    v = raw;
-                    b = raw >> shift;
-                    if (b > 63) b = 63;
-                    atomicAdd(&sHist[b], 1u);
-                }
-            }
-            local_idx[p] = v;
-            local_bkt[p] = b;
+            local_idx[p] = (pos < eff_topk) ? __ldg(gIndices + pos) : -1;
         }
         __syncthreads();
 
-        if (warp_idx == 0) {
-            uint32_t cnt = sHist[lane_idx];
-            uint32_t sum = cnt;
-            #pragma unroll
-            for (int off = 1; off < 64; off <<= 1) {
-                uint32_t n = __shfl_up(sum, off);
-                if (lane_idx >= off) sum += n;
+        const int kv_bits = (params.s_kv > 1) ? (32 - __clz(params.s_kv - 1)) : 1;
+        const int shift = (kv_bits > 9) ? (kv_bits - 9) : 0;
+
+        int local_bkt[3];
+        #pragma unroll
+        for (int p = 0; p < 3; ++p) {
+            int raw = local_idx[p];
+            if (raw >= 0 && raw < params.s_kv) {
+                int b = raw >> shift;
+                if (b > 511) b = 511;
+                local_bkt[p] = b;
+                atomicAdd(&sHist[b], 1u);
+            } else {
+                local_idx[p] = -1;
+                local_bkt[p] = -1;
             }
-            sHist[lane_idx] = sum - cnt;
-            if (lane_idx == 63) sHist[64] = sum;
         }
         __syncthreads();
 
-        valid_count = __builtin_amdgcn_readfirstlane(static_cast<int>(sHist[64]));
-        // Serpentine wave traversal for s_kv <= 100K: odd 240-CTA waves (80 CUs x 3 CTAs/CU) scan sorted
-        // buckets in reverse (63 -> 0) to reuse the hot tail buckets left in 8 MB L2 by the previous wave.
-        const int rev_wave = __builtin_amdgcn_readfirstlane((params.s_kv <= 100000) && (((s_q_idx / 240) & 1) != 0));
+        // 4-warp parallel 512-bucket exclusive prefix sum (128 consecutive buckets per warp, 2 per lane)
+        const int base_b = (warp_idx << 7) + (lane_idx << 1);
+        uint32_t c0 = sHist[base_b];
+        uint32_t c1 = sHist[base_b + 1];
+        uint32_t pair_c = c0 + c1;
+        uint32_t sum = pair_c;
+        #pragma unroll
+        for (int off = 1; off < 64; off <<= 1) {
+            uint32_t n = __shfl_up(sum, off);
+            if (lane_idx >= off) sum += n;
+        }
+        if (lane_idx == 63) sWsum[warp_idx] = sum;
+        __syncthreads();
+
+        uint32_t w0 = sWsum[0], w1 = sWsum[1], w2 = sWsum[2], w3 = sWsum[3];
+        uint32_t warp_off = (warp_idx == 0) ? 0u : (warp_idx == 1 ? w0 : (warp_idx == 2 ? (w0 + w1) : (w0 + w1 + w2)));
+        uint32_t excl = warp_off + (sum - pair_c);
+        sHist[base_b]     = excl;
+        sHist[base_b + 1] = excl + c0;
+        valid_count = __builtin_amdgcn_readfirstlane(static_cast<int>(w0 + w1 + w2 + w3));
+        __syncthreads();
+
+        // Adaptive serpentine wave traversal for s_kv <= 100K (reuse hot tail buckets left in 8 MB L2)
+        const int rev_wave = PERSIST_LOCKSTEP
+            ? 0
+            : __builtin_amdgcn_readfirstlane((params.s_kv <= 100000) && (((s_q_idx / 240) & 1) != 0));
         #pragma unroll
         for (int p = 0; p < 3; ++p) {
             const int b = local_bkt[p];
@@ -2901,15 +2960,56 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     };
     store_mi.template operator()<0>(own_row_base);
     store_mi.template operator()<1>(peer_row_base);
+        } // end query body
+        if constexpr (!PERSIST_LOCKSTEP) {
+            break;
+        } else {
+            if (wave_id + 1 < full_waves) {
+                __syncthreads();
+                if (threadIdx.x == 0) {
+                    __threadfence();
+                    const uint32_t tk = atomicAdd(&g_2x2_done, 1u);
+                    const uint32_t target = static_cast<uint32_t>((wave_id + 1) * num_ctas - 32);
+                    if (tk + 1u < target) {
+                        while (load_coherent_u32(&g_2x2_done) < target) {
+                            __builtin_amdgcn_s_sleep(2);
+                        }
+                    }
+                }
+                __syncthreads();
+            } else if (wave_id + 1 == full_waves) {
+                __syncthreads();
+                if (threadIdx.x == 0) {
+                    __threadfence();
+                    atomicAdd(&g_2x2_done, 1u);
+                }
+                __syncthreads();
+            }
+            ++wave_id;
+        }
+    } // end while
+    if constexpr (PERSIST_LOCKSTEP) {
+        __syncthreads();
+        if (threadIdx.x == 0) {
+            __threadfence();
+            if (atomicAdd(&g_2x2_exit, 1u) == static_cast<uint32_t>(num_ctas - 1)) {
+                atomicExch(&g_2x2_done, 0u);
+                atomicExch(&g_2x2_tail, 0u);
+                atomicExch(&g_2x2_exit, 0u);
+                __threadfence();
+            }
+        }
+    }
 }
 
-template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>
-void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES>::run(const SparseAttnFwdParams &params) {
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES, bool PERSIST_LOCKSTEP>
+void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP>::run(const SparseAttnFwdParams &params) {
     KU_ASSERT(params.h_kv == 1);
     KU_ASSERT(params.topk > 0);
-    auto kernel = &sparse_attn_fwd_kernel<KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES>>;
+    auto kernel = &sparse_attn_fwd_kernel<KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP>>;
     constexpr size_t smem_size = SORT_INDICES ? 21504 : 20480;
-    dim3 grid((params.h_q + B_H - 1) / B_H, params.s_q, 1);
+    const int grid_y = PERSIST_LOCKSTEP ? 240 : params.s_q;
+    dim3 grid((params.h_q + B_H - 1) / B_H, grid_y, 1);
     kernel<<<grid, NUM_THREADS, smem_size, params.stream>>>(params);
     KU_CHECK_KERNEL_LAUNCH();
 }
@@ -2919,9 +3019,11 @@ static void run_h64_fast_path(const SparseAttnFwdParams& params) {
     if constexpr (D_QK == 512) {
         if (params.h_q == 64 && params.split_b == 0 && params.topk <= 640) {
             if (params.topk <= 128) {
-                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, false>::run(params);
+                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, false, false>::run(params);
+            } else if (params.s_kv > 120000 && params.s_kv <= 220000 && params.s_q > 240) {
+                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, true>::run(params);
             } else {
-                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true>::run(params);
+                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, false>::run(params);
             }
             return;
         }

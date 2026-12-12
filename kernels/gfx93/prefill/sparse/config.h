@@ -180,7 +180,7 @@ public:
 };
 
 
-template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES, bool PERSIST_LOCKSTEP = false>
 class KernelTemplate_2x2_SinglePass {
 public:
     static constexpr int D_Q = 512;
