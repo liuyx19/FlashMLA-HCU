@@ -1,0 +1,92 @@
+"""CP8 second round. Compare identical activation tensors before accepting a path."""
+import os
+import statistics
+import torch
+import triton
+import cp8_fusion as r1
+
+screen = os.getenv("CP8_R2_SCREEN", "")
+seen = set()
+tiles = {
+    "wide": (64,256,64,4,2),
+    "deep": (64,128,128,4,2),
+    "narrow": (64,128,64,4,2),
+    "small": (32,128,64,4,2),
+    "single": (64,256,64,4,1),
+    "eight": (128,256,64,8,2),
+    "pre": (64,128,64,4,3),
+}
+
+
+def enabled(t):
+    return 512 <= t <= 4096 and (bool(screen) or r1.variant in ("r2", "r2paired"))
+
+
+def measure(run):
+    run()
+    events = [torch.cuda.Event(enable_timing=True) for _ in range(14)]
+    events[0].record()
+    for event in events[1:]:
+        run()
+        event.record()
+    events[-1].synchronize()
+    return round(statistics.median(a.elapsed_time(b) for a,b in zip(events,events[1:])),6)
+
+
+def output(x, weight, angular, bucket, padded, replay):
+    from r14_attention_m80_native import pack
+    from sglang.kernels.ops.attention.dsv4 import fused_rope_inplace
+    from sglang.kernels.ops.gemm import dsv41_int8 as native
+    from lightop.quant import per_token_quant_int8
+    t = len(x)
+    pos, table = angular
+    w, s = weight.weight, weight.weight_scale
+    assert replay._ff1 and replay.enabled("FF1") and w.is_contiguous() and s.is_contiguous()
+    assert w.shape == (8192,4096) and s.shape == (8192,1) and table.is_contiguous()
+
+    def reference():
+        if bucket:
+            return padded()(x, w, s, 8, 1024, angular=angular, bucket=triton.cdiv(t,512)*512)[:t]
+        a = x.clone().view(t,64,512)
+        fused_rope_inplace(a[..., -64:], None, torch.view_as_complex(table), positions=pos, inverse=True)
+        a = a.view(t,8,4096)
+        if t < 1024:
+            z = native._project_unpacked(a, w, s, 8, 1024)
+            return replay.FusedProjectionInput(*per_token_quant_int8(z.flatten(1)), x.dtype)
+        return r1.project(a,w,s,native.load_native(),native.quantize,replay,0,reference=True)
+
+    def run(name):
+        bm,bn,bk,waves,stages = tiles[name]
+        q = torch.empty((t,8,4096), device=x.device, dtype=torch.int8)
+        xs = torch.empty((t,8,1), device=x.device, dtype=torch.float32)
+        pack(x,q,xs,angular,4096,t)
+        z = torch.empty((t,8192), device=x.device, dtype=x.dtype)
+        r1.grouped_mm[(triton.cdiv(t,bm)*(1024//bn),8)](
+            q,w,z,xs,s,t,bm,bn,bk,True,num_warps=waves,num_stages=stages)
+        if t < 1024:
+            return replay.FusedProjectionInput(*per_token_quant_int8(z), x.dtype)
+        y = torch.empty_like(z,dtype=torch.int8)
+        scale = torch.empty((t,1), device=x.device, dtype=torch.float32)
+        r1.requant_bf16[(t,)](z,y,scale,num_warps=8,num_stages=1,enable_fp_fusion=False)
+        return replay.FusedProjectionInput(y,scale,x.dtype)
+
+    if screen:
+        ref = reference()
+        if t not in seen:
+            seen.add(t)
+            for name in screen.split(','):
+                try:
+                    result = run(name)
+                    diff = [int((a!=b).sum()) for a,b in ((result.quantized,ref.quantized),(result.scales,ref.scales))]
+                    ms = measure(lambda:run(name))
+                    print(f"R2OUT {torch.distributed.get_rank()} {t} {int(bucket)} {name} {diff} {ms}",flush=True)
+                except Exception as e:
+                    print(f"R2ERR {t} {name} {str(e)[-250:]}",flush=True)
+        return ref
+    result = run("deep" if t < 1024 else "eight")
+    if r1.audit:
+        ref = reference()
+        if not torch.equal(ref.quantized, result.quantized) or not torch.equal(ref.scales, result.scales):
+            raise ValueError(("round2 WoB input", t, bucket))
+    r1.hits += 1
+    return result

@@ -61,7 +61,7 @@ def requant_bf16(X, Q, S):
     tl.store(S + row, a / 127)
 
 
-def project(x, w, s, ops, quantize, replay, algo):
+def project(x, w, s, ops, quantize, replay, algo, *, reference=False):
     global hits
     from scnet_module_replay_kernels import requant_wo_a
     t = x.shape[0]
@@ -129,7 +129,9 @@ def project(x, w, s, ops, quantize, replay, algo):
             except Exception as e:
                 print("SCREEN_ERROR", t, name, str(e)[-450:], flush=True)
         del ref
-    fused, values = run(variant)
+    if reference:
+        return run("bfwide")[0]
+    fused, values = run("bfwide" if variant in ("r2", "r2paired") else variant)
     if audit and variant != "baseline":
         ref = run("baseline")[1]
         for label, a, b in zip(("q", "xs", "raw", "WoB.q", "WoB.scale"), values, expected(ref, values)):

@@ -132,11 +132,14 @@ torch.distributed.barrier()
 records=[]
 from compare_state import compare
 import cp8_fusion as fusion
+import cp8_query
 variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
-if len(variants)>1 and (variants[0]!='baseline' or not args.warmup):
- parser.error('paired runs require baseline first and at least one warm-up')
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide') or not args.warmup):
+ parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
- for case_name in case_names:
+ default_warmup=args.warmup
+ for index,case_name in enumerate(case_names):
+  args.warmup=max(default_warmup,int(os.getenv('CP8_FIRST_WARM','0'))) if index==0 else default_warmup
   case=repo/'cases'/case_name/('rank%d'%rank);host_cache={}
   paired={name:[] for name in variants}
   for ordinal in range((args.warmup+args.repeats)*len(variants)):
@@ -144,6 +147,7 @@ try:
    fusion.variant=variants[(slot+i)%len(variants)]
    fusion.audit=i==0
    fusion.hits=0
+   cp8_query.hits=0
    records=paired[fusion.variant]
    print('LOADING',case_name,rank,i,'current_device',torch.cuda.current_device(),flush=True)
    import sglang.srt.models.deepseek_v4 as model
@@ -175,7 +179,7 @@ try:
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
    records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
-   records[-1].update(variant=fusion.variant,hits=fusion.hits)
+   records[-1].update(variant=fusion.variant,hits=fusion.hits,q_hits=cp8_query.hits)
    if len(variants)>1:
     if slot==0:
      first=result.detach().clone()

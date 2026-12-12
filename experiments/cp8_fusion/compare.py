@@ -16,8 +16,9 @@ def compare(folder, first):
     walls = []
     status = []
     error = []
-    for version in ('baseline', candidate):
-        rows = [r['records'] if version == 'baseline' else r['candidates'][candidate] for r in ranks]
+    parent = ranks[0]['records'][0]['variant']
+    for version in (parent, candidate):
+        rows = [r['records'] if version == parent else r['candidates'][candidate] for r in ranks]
         assert all(r['case'] == case and r['rank'] == i for i, r in enumerate(ranks))
         assert len(set(map(len, rows))) == 1
         assert all(a['finite'] and a['variant'] == version for row in rows for a in row)
@@ -30,6 +31,9 @@ def compare(folder, first):
     b, c = map(median, times)
     hits = {x['hits'] for row in rows for x in row}
     assert len(hits) == 1
+    if candidate in ('r2','r2paired'):
+        expect = int(rows[0][0]['shape'][0] >= 512)
+        assert hits == {expect} and all(x['q_hits'] == expect for row in rows for x in row), case
     assert all(a['source_flashmla_calls'] == z['source_flashmla_calls']
                and a['shape'] == z['shape'] for r, row in zip(ranks, rows)
                for a, z in zip(r['records'], row))
@@ -42,7 +46,8 @@ def compare(folder, first):
                 max_delta=max(x['delta_to_first'] for x in allrows),
                 base_state_fail=status[0], optimized_state_fail=status[1],
                 base_capture_max=error[0], optimized_capture_max=error[1],
-                repeats=len(measured), job=folder.name, sha256=ranks[0]['flashmla_library_sha256'])
+                repeats=len(measured), job=folder.name, sha256=ranks[0]['flashmla_library_sha256'],
+                parent=parent, q_hits=rows[0][0].get('q_hits',0))
 
 
 def main():
@@ -63,8 +68,11 @@ def main():
         assert len(data)==64 and len(extra)==len(replacement)==8
         assert set(replacement)=={key(r) for r in data if r['length'] in (4096,4099)}
         data = [replacement.get(key(r),r) for r in data]
-    for group in ['all','active','fallback',0,2,3,24]:
+    for group in ['all','active','fallback','small','bucket','previous',0,2,3,24]:
         sub = [r for r in data if group=='all' or group==r['layer'] or
+               (group=='small' and r['rows'] in (512,513)) or
+               (group=='bucket' and r['rows'] in (3962,3828)) or
+               (group=='previous' and r['rows']>=1024 and r['rows'] not in (3828,3962)) or
                group==('active' if r['hits'] else 'fallback')]
         if not sub:
             continue
