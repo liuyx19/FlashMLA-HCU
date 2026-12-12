@@ -25,6 +25,10 @@ if args.suite:
  case_names=[f"length-{row['length']}-v6/layer{row['layer']}" for row in rows]
 else:
  case_names=[args.case]
+if args.suite and os.getenv('CP8_CASES'):
+ case_names=os.environ['CP8_CASES'].split(',')
+if os.getenv('CP8_SHARDS'):
+ case_names=case_names[int(os.environ['CP8_SHARD'])::int(os.environ['CP8_SHARDS'])]
 case=repo/'cases'/case_names[0]/('rank%d'%rank)
 metadata=json.loads((case/'metadata.json').read_bytes())
 env_file=os.environ.get('FLASHMLA_REPLAY_ENV_FILE')
@@ -127,10 +131,20 @@ if rank == 0:
 torch.distributed.barrier()
 records=[]
 from compare_state import compare
+import cp8_fusion as fusion
+variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
+if len(variants)>1 and (variants[0]!='baseline' or not args.warmup):
+ parser.error('paired runs require baseline first and at least one warm-up')
 try:
  for case_name in case_names:
-  case=repo/'cases'/case_name/('rank%d'%rank);records=[];host_cache={}
-  for i in range(args.warmup+args.repeats):
+  case=repo/'cases'/case_name/('rank%d'%rank);host_cache={}
+  paired={name:[] for name in variants}
+  for ordinal in range((args.warmup+args.repeats)*len(variants)):
+   i,slot=divmod(ordinal,len(variants))
+   fusion.variant=variants[(slot+i)%len(variants)]
+   fusion.audit=i==0
+   fusion.hits=0
+   records=paired[fusion.variant]
    print('LOADING',case_name,rank,i,'current_device',torch.cuda.current_device(),flush=True)
    import sglang.srt.models.deepseek_v4 as model
    for name in ['_FREQS_CIS_TO_COS_SIN','_fused_qnorm_rope_cos_sin_cache']:
@@ -151,12 +165,23 @@ try:
    flash_calls_before=source_flash_calls
    start.record();wall=time.perf_counter()
    with torch.inference_mode(),forward_context(ForwardContext(state['backend'])):
-    result=attention_chain.run(state)
+    if os.getenv('CP8_TRACE') and i==args.warmup:
+     from cp8_trace import trace
+     result=trace(attention_chain.run,state,outdir,case_name,rank)
+    else:
+     result=attention_chain.run(state)
    end.record();torch.cuda.synchronize();wall_ms=(time.perf_counter()-wall)*1000
    if not isinstance(result,torch.Tensor):result=result.x
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
    records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
+   records[-1].update(variant=fusion.variant,hits=fusion.hits)
+   if len(variants)>1:
+    if slot==0:
+     first=result.detach().clone()
+    records[-1]['equal_to_first']=torch.equal(first,result)
+    records[-1]['delta_to_first']=float((first.float()-result.float()).abs().max())
+    if slot==len(variants)-1: del first
    if i==0 or i==args.warmup+args.repeats-1:
     expected_state=chain_codec.load(case/'expected_state.pkl',repo,device='cpu',groups=groups)
     actual_state=chain_codec.functional_state(state['layer'],state['backend'].token_to_kv_pool,state['backend'])
@@ -165,7 +190,8 @@ try:
    print('RESULT',case_name,rank,records[-1],flush=True)
    del state,result,reference,delta;gc.collect();torch.cuda.empty_cache()
   result_file=outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)
-  result_file.write_text(json.dumps(dict(rank=rank,case=case_name,records=records,
+  result_file.write_text(json.dumps(dict(rank=rank,case=case_name,records=paired[variants[0]],
+      candidates={k:paired[k] for k in variants[1:]},
       flashmla_library_sha256=plan['flashmla_r20']['library_sha256'],
       flashmla_source_revision=plan['flashmla_r20']['source_revision'],
       indexer_score_sha256=plan['three']['hash']['score.so'],

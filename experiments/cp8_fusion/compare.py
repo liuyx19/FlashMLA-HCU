@@ -1,0 +1,85 @@
+"""Compare paired CP8 records using maximum-rank latency per iteration."""
+import argparse
+import csv
+import json
+from pathlib import Path
+from statistics import median
+
+
+def compare(folder, first):
+    ranks = [json.loads((folder / first.name.replace('rank0.', f'rank{i}.')).read_text())
+             for i in range(8)]
+    case = ranks[0]['case']
+    length, layer = case.split('/')
+    candidate, = ranks[0]['candidates']
+    times = []
+    walls = []
+    status = []
+    error = []
+    for version in ('baseline', candidate):
+        rows = [r['records'] if version == 'baseline' else r['candidates'][candidate] for r in ranks]
+        assert all(r['case'] == case and r['rank'] == i for i, r in enumerate(ranks))
+        assert len(set(map(len, rows))) == 1
+        assert all(a['finite'] and a['variant'] == version for row in rows for a in row)
+        measured = [it for it in zip(*rows) if not it[0]['warm']]
+        times.append([max(x['gpu_event_ms'] for x in it) for it in measured])
+        walls.append(median(max(x['wall_ms'] for x in it) for it in measured))
+        status.append(sum(not x['persistent_state']['passed'] for row in rows
+                          for x in row if 'persistent_state' in x))
+        error.append(max(x['max_abs'] for row in rows for x in row))
+    b, c = map(median, times)
+    hits = {x['hits'] for row in rows for x in row}
+    assert len(hits) == 1
+    assert all(a['source_flashmla_calls'] == z['source_flashmla_calls']
+               and a['shape'] == z['shape'] for r, row in zip(ranks, rows)
+               for a, z in zip(r['records'], row))
+    allrows = [x for r, row in zip(ranks, rows) for x in r['records'] + row]
+    return dict(length=int(length.split('-')[1]), layer=int(layer[5:]), rows=rows[0][0]['shape'][0],
+                candidate=candidate, hits=hits.pop(), base_ms=b, optimized_ms=c, saved_pct=100*(1-c/b),
+                paired_delta_ms=median(x-y for x,y in zip(*times)),
+                base_wall_ms=walls[0], optimized_wall_ms=walls[1],
+                unequal_pairs=sum(not x['equal_to_first'] for x in allrows),
+                max_delta=max(x['delta_to_first'] for x in allrows),
+                base_state_fail=status[0], optimized_state_fail=status[1],
+                base_capture_max=error[0], optimized_capture_max=error[1],
+                repeats=len(measured), job=folder.name, sha256=ranks[0]['flashmla_library_sha256'])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('folders', type=Path, nargs='+')
+    parser.add_argument('--csv', type=Path)
+    parser.add_argument('--replace-first-eight', type=Path, nargs='+')
+    args = parser.parse_args()
+    data = sorted([compare(folder, first) for folder in args.folders
+                   for first in folder.glob('*--rank0.json')], key=lambda r:(r['length'],r['layer']))
+    assert len(data) == len({(r['length'],r['layer']) for r in data})
+    if args.replace_first_eight:
+        extra = [compare(folder, first) for folder in args.replace_first_eight
+                 for first in folder.glob('*--rank0.json')]
+        def key(r):
+            return r['length'], r['layer'], r['candidate'], r['sha256'], r['hits']
+        replacement = {key(r):r for r in extra}
+        assert len(data)==64 and len(extra)==len(replacement)==8
+        assert set(replacement)=={key(r) for r in data if r['length'] in (4096,4099)}
+        data = [replacement.get(key(r),r) for r in data]
+    for group in ['all','active','fallback',0,2,3,24]:
+        sub = [r for r in data if group=='all' or group==r['layer'] or
+               group==('active' if r['hits'] else 'fallback')]
+        if not sub:
+            continue
+        b,c = [sum(r[k] for r in sub) for k in ('base_ms','optimized_ms')]
+        print(group,len(sub),round(b,3),round(c,3),round(100*(1-c/b),2),
+              'wins',sum(r['saved_pct']>0 for r in sub),
+              'unequal',sum(r['unequal_pairs'] for r in sub),
+              'state',sum(r['base_state_fail'] for r in sub),sum(r['optimized_state_fail'] for r in sub))
+    if args.csv:
+        args.csv.parent.mkdir(parents=True,exist_ok=True)
+        with args.csv.open('w',newline='') as f:
+            writer = csv.DictWriter(f,fieldnames=data[0].keys(),lineterminator='\n')
+            writer.writeheader()
+            writer.writerows(data)
+
+
+if __name__ == '__main__':
+    main()

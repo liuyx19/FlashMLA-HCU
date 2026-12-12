@@ -269,6 +269,10 @@ def _project_unpacked(x, w, s, groups, rank, *, output_dtype=None, tile_n=None, 
     y = torch.empty((t, groups, rank), device=x.device, dtype=output_dtype)
     if not t:
         return y
+    if groups == 8 and rank == 1024 and t >= 1024 and x.shape[2] == 4096 and not group_major and output_dtype == x.dtype == torch.bfloat16:
+        import cp8_fusion
+        if cp8_fusion.active() and _replay._ff1 and _replay.enabled('FF1'):
+            return cp8_fusion.project(x, w, s, ops, quantize, _replay, algo_rank)
     q, xs = quantize(x)
     if group_major:
         q = q.transpose(0, 1).contiguous()

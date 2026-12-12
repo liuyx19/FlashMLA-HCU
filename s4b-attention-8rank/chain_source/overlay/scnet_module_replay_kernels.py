@@ -6,11 +6,14 @@ from triton.language.extra import libdevice
 
 
 @triton.jit
-def requant_wo_a(raw, input_scale, weight_scale, quantized, output_scale, formula: tl.constexpr = 3):
+def requant_wo_a(raw, input_scale, weight_scale, quantized, output_scale, formula: tl.constexpr = 3, GROUP_ROWS: tl.constexpr = 0):
     row = tl.program_id(0)
     column = tl.arange(0, 8192)
     group = column // 1024
-    accum = tl.load(raw + row * 8192 + column).to(tl.float32)
+    offset = row * 8192 + column
+    if GROUP_ROWS:
+        offset = (group * GROUP_ROWS + row) * 1024 + column % 1024
+    accum = tl.load(raw + offset).to(tl.float32)
     src_scale = tl.load(input_scale + row * 8 + group)
     channel_scale = tl.load(weight_scale + column)
     if formula == 1:
