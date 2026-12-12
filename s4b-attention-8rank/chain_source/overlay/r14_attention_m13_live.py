@@ -53,6 +53,11 @@ def gate(function,path,diagnostic):
 
 
 def select(native,scores,lengths,offsets,out,masked):
+    import cp8_r4
+    if cp8_r4.screen_topk and not masked:
+        cp8_r4.screen(native,scores,lengths,offsets,out)
+    if cp8_r4.mode in ("r4","r4topk") and not masked and cp8_r4.vector_topk(native,scores,lengths,offsets,out):
+        return
     enabled,audit = ACTIVE.get()
     if enabled:
         import torch
@@ -137,4 +142,27 @@ def transform(source):
                               k_slots, page_indices[rows, :topk],
                               raw_indices[rows, :topk] if raw_indices is not None else None)
 '''+block,1)
+    location = '            rows = slice(start, end)\n'
+    assert body.count(location) == 1
+    body = body.replace(location,location+'''            if start == 0:
+                import cp8_r4
+                import contextlib
+                _pipe = (cp8_r4.ScorePipe(score_scratch)
+                         if cp8_r4.mode == 'r4pipe' and end < offset and width >= 65536
+                         and candidate_blocks is None and score_scratch is not None else None)
+            if _pipe is not None:
+                score_scratch = _pipe.next()
+''')
+    start = body.index('            selected = torch.empty(')
+    stop = body.index(block)
+    import textwrap
+    selection = body[start:stop].replace('            dsv41_ragged_topk_postprocess(','''            if _pipe is not None:
+                cp8_r4.check_index(lambda *a: _r14_vector_topk(topk_transform_ragged_v2,*a),
+                    logits,compress_lens[rows],ks[rows],selected,
+                    indexer.uses_candidates and not indexer.is_candidate_source)
+            dsv41_ragged_topk_postprocess(''')
+    body = body[:start]+'''            with (_pipe.consume(logits) if _pipe is not None else contextlib.nullcontext()):
+'''+textwrap.indent(selection,'    ')+'''            if _pipe is not None:
+                _pipe.finish(end == offset)
+'''+body[stop:]
     return head+mark+body+boundary+rest

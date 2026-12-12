@@ -45,6 +45,9 @@ def enabled(t):
 def fused(a,b,sa,sb,positions,table,ops):
     global hits
     import cp8_fusion
+    import cp8_r4
+    if cp8_r4.mode in ("r4","r4pack"):
+        cp8_r4.angular_input = positions,torch.view_as_real(table)
     t = len(a)
     z = torch.empty((t,32768),device=a.device,dtype=torch.bfloat16)
     bm,bn = (256,128) if cp8_fusion.round3() and t >= 3072 else (128,256)

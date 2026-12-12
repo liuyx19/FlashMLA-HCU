@@ -114,10 +114,21 @@ import subchain_runtime as control
 plan=control.spec();flash=control.plugin('FLASHMLA-R20',plan)
 flash.library(dict(plan['flashmla_r20'],allow_library_load=True,library_ack=None),torch.device('cuda',torch.cuda.current_device()))
 native_flash_invoke=flash.invoke
+tail=None
 source_flash_calls=0
 def count_source_flash(spec, values):
  global source_flash_calls
- result=native_flash_invoke(spec, values)
+ if use_pack and cp8_r4.angular_input is not None and values["indices"].shape[-1]==128:
+  result=cp8_r4.flash_to_woa(native_flash_invoke,spec,values,fusion.audit)
+ else:
+  result=native_flash_invoke(spec, values)
+ if os.getenv("CP8_PACK_CHECK") and i == args.warmup:
+  cp8_r4.pending=(native_flash_invoke,spec,values,result)
+ if tail is not None:
+  tail.check(values,result)
+  again=native_flash_invoke(spec,values)
+  tail.data['same_input']=[int((a!=b).sum()) for a,b in zip(result,again)]
+  tail.data['row_delta']=(result[0].float()-tail.first['attention'].float()).abs().flatten(1).amax(1).tolist()
  source_flash_calls+=1
  return result
 flash.invoke=count_source_flash
@@ -133,13 +144,17 @@ records=[]
 from compare_state import compare
 import cp8_fusion as fusion
 import cp8_query
-if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final'}:
+import cp8_r4
+import hashlib
+pack_library=Path(cp8_r4.__file__).resolve().parents[2]/'build/libcp8_pack.so'
+pack_sha=hashlib.sha256(pack_library.read_bytes()).hexdigest() if pack_library.exists() else None
+if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack'}:
  import cp8_tune
  cp8_tune.install()
 variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
 if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
  parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
-if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3') or not args.warmup):
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final') or not args.warmup):
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
@@ -147,10 +162,16 @@ try:
   args.warmup=max(default_warmup,int(os.getenv('CP8_FIRST_WARM','0'))) if index==0 else default_warmup
   case=repo/'cases'/case_name/('rank%d'%rank);host_cache={}
   paired={name:[] for name in variants}
+  if os.getenv('CP8_TAIL'):
+   from cp8_r4 import Tail
+   tail=Tail()
   for ordinal in range((args.warmup+args.repeats)*len(variants)):
    i,slot=divmod(ordinal,len(variants))
    label=variants[(slot+i)%len(variants)]
    fusion.variant='r2paired' if label=='r2control' else label
+   use_pack=cp8_r4.begin(label,case_name)
+   if label in ('r4pipe','r4pack','r4','r4topk'):
+    fusion.variant='r3final'
    fusion.audit=i==0
    fusion.hits=0
    cp8_query.hits=0
@@ -189,10 +210,17 @@ try:
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
    records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
+   if tail is not None:
+    tail.capture('output',result)
+    records[-1]['tail']=tail.data.copy()
    if os.getenv('CP8_PROFILE'):
     records[-1]['stages']=[(name,a.elapsed_time(b),stream) for name,a,b,stream in cp8_r3.events]
    records[-1].update(variant=label,hits=fusion.hits,q_hits=cp8_query.hits)
    records[-1].update(linears=fusion.small_hits,overlap=fusion.overlap_hits)
+   records[-1]['pipe_tiles']=cp8_r4.tiles
+   assert cp8_r4.prepared is None
+   records[-1]['packed']=cp8_r4.pack_hits
+   records[-1]['topk_hits']=cp8_r4.topk_hits
    if len(variants)>1:
     if slot==0:
      first=result.detach().clone()
@@ -210,6 +238,7 @@ try:
   result_file.write_text(json.dumps(dict(rank=rank,case=case_name,records=paired[variants[0]],
       candidates={k:paired[k] for k in variants[1:]},
       flashmla_library_sha256=plan['flashmla_r20']['library_sha256'],
+      pack_library_sha256=pack_sha,
       flashmla_source_revision=plan['flashmla_r20']['source_revision'],
       indexer_score_sha256=plan['three']['hash']['score.so'],
       chain_source=source_identity,chain_modules=model_modules),indent=2))

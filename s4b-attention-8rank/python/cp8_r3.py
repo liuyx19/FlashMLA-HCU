@@ -40,6 +40,12 @@ def profile(layer, backend, flash, scores):
     wrap(cp8_r2, "output", "WoA")
     wrap(flash, "invoke", "FlashMLA")
     wrap(scores, "compute_score", "score")
+    from sglang.kernels.ops.attention import dsv4
+    for name,mod in list(sys.modules.items()):
+        if (name.startswith("sglang.") and "attention" in name
+                and "topk_transform_ragged_v2" in vars(mod)):
+            wrap(mod,"topk_transform_ragged_v2","topk")
+    wrap(dsv4,"topk_transform_ragged_v2","topk")
     for key in ("maybe_prefetch_cp_kv_swa","maybe_prefetch_cp_kv_extra","maybe_wait_cp_kv_swa_prefetch"):
         wrap(model, key, key)
     for key, mod in list(sys.modules.items()):

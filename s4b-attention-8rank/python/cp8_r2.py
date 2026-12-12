@@ -54,6 +54,10 @@ def output(x, weight, angular, bucket, padded, replay):
     from sglang.kernels.ops.gemm import dsv41_int8 as native
     from lightop.quant import per_token_quant_int8
     t = len(x)
+    import cp8_r4
+    prepared = cp8_r4.take(x, angular)
+    if os.getenv("CP8_PACK_CHECK"):
+        cp8_r4.check_packed(x,angular)
     pos, table = angular
     w, s = weight.weight, weight.weight_scale
     assert replay._ff1 and replay.enabled("FF1") and w.is_contiguous() and s.is_contiguous()
@@ -72,9 +76,12 @@ def output(x, weight, angular, bucket, padded, replay):
 
     def run(name):
         bm,bn,bk,waves,stages = tiles[name]
-        q = torch.empty((t,8,4096), device=x.device, dtype=torch.int8)
-        xs = torch.empty((t,8,1), device=x.device, dtype=torch.float32)
-        pack(x,q,xs,angular,4096,t)
+        if prepared is None:
+            q = torch.empty((t,8,4096), device=x.device, dtype=torch.int8)
+            xs = torch.empty((t,8,1), device=x.device, dtype=torch.float32)
+            pack(x,q,xs,angular,4096,t)
+        else:
+            q,xs = prepared
         z = torch.empty((t,8192), device=x.device, dtype=x.dtype)
         r1.grouped_mm[(triton.cdiv(t,bm)*(1024//bn),8)](
             q,w,z,xs,s,t,bm,bn,bk,True,num_warps=waves,num_stages=stages)

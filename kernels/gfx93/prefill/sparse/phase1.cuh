@@ -2857,6 +2857,9 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
 
     // Use address_space(3) + immediate +128B offsets for j=2,3!
     const int tile_base_u32 = __builtin_amdgcn_readfirstlane(smem_base_u32 + (warp_idx << 12));
+#ifdef CP8_PACK_OUT
+    #include "cp8_epilogue.cuh"
+#else
     const int wr_row_u32 = tile_base_u32 + (t_epi << 8);
     const int swiz_t = (t_epi & 7) << 2;
     const int rd_r0 = lane_idx >> 4;
@@ -2897,6 +2900,7 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     };
     store_mi.template operator()<0>(own_row_base);
     store_mi.template operator()<1>(peer_row_base);
+#endif
 }
 
 template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>

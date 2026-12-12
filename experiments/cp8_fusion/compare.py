@@ -42,6 +42,16 @@ def compare(folder, first):
                and a['shape'] == z['shape'] for r, row in zip(ranks, rows)
                for a, z in zip(r['records'], row))
     allrows = [x for r, row in zip(ranks, rows) for x in r['records'] + row]
+    extra = {}
+    if candidate.startswith('r4'):
+        for field in ('packed','topk_hits','pipe_tiles'):
+            values = {x.get(field,0) for row in rows for x in row}
+            assert len(values)==1, (case,field)
+            extra[field]=values.pop()
+        if extra['packed']:
+            assert all(x['equal_to_first'] for x in allrows), case
+        extra['pack_sha']=ranks[0].get('pack_library_sha256')
+        assert all(r.get('pack_library_sha256')==extra['pack_sha'] for r in ranks)
     return dict(length=int(length.split('-')[1]), layer=int(layer[5:]), rows=rows[0][0]['shape'][0],
                 candidate=candidate, hits=hits.pop(), base_ms=b, optimized_ms=c, saved_pct=100*(1-c/b),
                 paired_delta_ms=median(x-y for x,y in zip(*times)),
@@ -53,7 +63,7 @@ def compare(folder, first):
                 repeats=len(measured), job=folder.name, sha256=ranks[0]['flashmla_library_sha256'],
                 parent=parent, q_hits=rows[0][0].get('q_hits',0),
                 linears=rows[0][0].get('linears',0),overlap=rows[0][0].get('overlap',0),
-                faster_iterations=sum(x>y for x,y in zip(*times)))
+                faster_iterations=sum(x>y for x,y in zip(*times)),**extra)
 
 
 def main():

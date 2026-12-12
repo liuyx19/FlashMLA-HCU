@@ -4,7 +4,11 @@
 #include "flashmla_hcu.h"
 #include "gfx93/prefill/sparse/phase1.cuh"
 
+#ifdef CP8_PACK_OUT
+extern "C" int cp8_flash_pack(const int64_t* positions, const float* frequencies, float* scales,
+#else
 extern "C" int flashmla_hcu_sparse_prefill(
+#endif
     void *q, void *kv, int32_t *indices, float *sink, int32_t *lengths,
     void *out, float *maximum, float *lse, int query_rows, int kv_rows,
     int topk, float scale, uintptr_t stream) {
@@ -15,6 +19,12 @@ extern "C" int flashmla_hcu_sparse_prefill(
     }
 
     SparseAttnFwdParams args{};
+#ifdef CP8_PACK_OUT
+    if (!positions || !frequencies || !scales) return int(hipErrorInvalidValue);
+    args.positions = positions;
+    args.frequencies = frequencies;
+    args.woa_scales = scales;
+#endif
     args.s_q = query_rows;
     args.s_kv = kv_rows;
     args.h_q = 64;
@@ -48,6 +58,7 @@ extern "C" int flashmla_hcu_sparse_prefill(
     return static_cast<int>(hipGetLastError());
 }
 
+#ifndef CP8_PACK_OUT
 // Compatibility entry used by the S4b attention replay loader.
 extern "C" int scnet_sparse_prefill(
     void *q, void *kv, int32_t *indices, float *sink, int32_t *lengths,
@@ -57,3 +68,4 @@ extern "C" int scnet_sparse_prefill(
                                       maximum, lse, query_rows, kv_rows,
                                       topk, scale, stream);
 }
+#endif
