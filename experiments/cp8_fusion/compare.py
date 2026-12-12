@@ -34,6 +34,10 @@ def compare(folder, first):
     if candidate in ('r2','r2paired'):
         expect = int(rows[0][0]['shape'][0] >= 512)
         assert hits == {expect} and all(x['q_hits'] == expect for row in rows for x in row), case
+    if candidate in ('r3safe','r3final'):
+        assert hits == {1} and all(x['q_hits'] == int(x['shape'][0] >= 512)
+                                  and x['linears'] == int(candidate=='r3final' and x['shape'][0] <= 16)
+                                  for row in rows for x in row), case
     assert all(a['source_flashmla_calls'] == z['source_flashmla_calls']
                and a['shape'] == z['shape'] for r, row in zip(ranks, rows)
                for a, z in zip(r['records'], row))
@@ -47,7 +51,9 @@ def compare(folder, first):
                 base_state_fail=status[0], optimized_state_fail=status[1],
                 base_capture_max=error[0], optimized_capture_max=error[1],
                 repeats=len(measured), job=folder.name, sha256=ranks[0]['flashmla_library_sha256'],
-                parent=parent, q_hits=rows[0][0].get('q_hits',0))
+                parent=parent, q_hits=rows[0][0].get('q_hits',0),
+                linears=rows[0][0].get('linears',0),overlap=rows[0][0].get('overlap',0),
+                faster_iterations=sum(x>y for x,y in zip(*times)))
 
 
 def main():

@@ -10,6 +10,12 @@ variant = os.getenv("CP8_VARIANT", "baseline")
 screen = os.getenv("CP8_SCREEN", "")
 audit = False
 hits = 0
+small_hits = 0
+overlap_hits = 0
+
+
+def round3():
+    return variant in ("r3", "r3cp", "r3q", "r3safe", "r3final")
 seen = set()
 
 
@@ -131,7 +137,7 @@ def project(x, w, s, ops, quantize, replay, algo, *, reference=False):
         del ref
     if reference:
         return run("bfwide")[0]
-    fused, values = run("bfwide" if variant in ("r2", "r2paired") else variant)
+    fused, values = run("bfwide" if variant in ("r2", "r2paired") or round3() else variant)
     if audit and variant != "baseline":
         ref = run("baseline")[1]
         for label, a, b in zip(("q", "xs", "raw", "WoB.q", "WoB.scale"), values, expected(ref, values)):

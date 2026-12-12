@@ -10,9 +10,36 @@ tested = set()
 hits = 0
 
 
+@triton.jit
+def rotary(Z,P,F,ROWS:tl.constexpr):
+    t = tl.program_id(0)
+    r = tl.program_id(1)*ROWS + tl.arange(0,ROWS)
+    d = tl.arange(0,64)
+    ptr = Z + t*32768 + r[:,None]*512 + 448 + d[None,:]
+    val = tl.load(ptr).to(tl.float32)
+    freq = tl.load(F + tl.load(P+t)*64 + d)
+    c,s = tl.split(tl.reshape(freq,(32,2)))
+    x,y = tl.split(tl.reshape(val,(ROWS,32,2)))
+    xo = tl.fma(x,c[None,:],-y*s[None,:])
+    yo = tl.fma(y,c[None,:],x*s[None,:])
+    tl.store(ptr, tl.reshape(tl.join(xo,yo),(ROWS,64)).to(tl.bfloat16))
+
+
+def direct(a,b,sa,sb,positions,table,ops,name):
+    z=ops.triton_scaled_mm(a,b.t(),sa,sb,torch.bfloat16)
+    if name == "vendor":
+        from sglang.kernels.ops.attention.dsv4 import fused_rope_inplace
+        fused_rope_inplace(z.view(len(a),64,512)[...,-64:],None,table,positions=positions)
+    else:
+        rows,waves = map(int,name.split('_')[1:])
+        rotary[(len(a),64//rows)](z,positions,torch.view_as_real(table),rows,
+                                  num_warps=waves,num_stages=1,enable_fp_fusion=False)
+    return z
+
+
 def enabled(t):
     import cp8_fusion
-    return cp8_fusion.variant in ("r2", "r2paired") and 512 <= t <= 4096
+    return (cp8_fusion.variant in ("r2", "r2paired") or cp8_fusion.round3()) and 512 <= t <= 4096
 
 
 def fused(a,b,sa,sb,positions,table,ops):
@@ -20,8 +47,9 @@ def fused(a,b,sa,sb,positions,table,ops):
     import cp8_fusion
     t = len(a)
     z = torch.empty((t,32768),device=a.device,dtype=torch.bfloat16)
-    expand[(triton.cdiv(t,128)*128,)](a,b,sa,sb,z,positions,torch.view_as_real(table),t,
-                                      128,256,64,True,2,2 if cp8_fusion.variant == "r2paired" else 0,
+    bm,bn = (256,128) if cp8_fusion.round3() and t >= 3072 else (128,256)
+    expand[(triton.cdiv(t,bm)*(32768//bn),)](a,b,sa,sb,z,positions,torch.view_as_real(table),t,
+                                      bm,bn,64,True,2,0 if cp8_fusion.variant == "r2" else 2,
                                       num_warps=8,num_stages=2)
     if cp8_fusion.audit:
         from sglang.kernels.ops.attention.dsv4 import fused_rope_inplace
@@ -45,6 +73,11 @@ configs = {
     'masked': (128,256,64,8,2,True),
     'paired': (128,256,64,8,2,True),
     'pair3': (128,256,64,8,3,True),
+    'pair64': (64,256,64,4,2,True),
+    'pair128': (128,128,64,4,2,True),
+    'pair256': (256,128,64,8,2,True),
+    'pair1': (128,256,64,8,1,True),
+    'pairk': (64,128,128,4,2,True),
 }
 
 
@@ -99,6 +132,8 @@ def test(a,b,sa,sb,positions,table,ops):
         return
     tested.add(t)
     def run(name):
+        if name == 'vendor' or name.startswith('direct_'):
+            return direct(a,b,sa,sb,positions,table,ops,name)
         if name=='parent':
             z=ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)
             rot=False
@@ -106,8 +141,8 @@ def test(a,b,sa,sb,positions,table,ops):
             bm,bn,bk,waves,stages,rot=configs[name]
             z=torch.empty((t,32768),device=a.device,dtype=torch.bfloat16)
             expand[(triton.cdiv(t,bm)*(32768//bn),)](a,b,sa,sb,z,positions,torch.view_as_real(table),t,
-                bm,bn,bk,rot,{"weight":1,"scales":2,"masked":2,"paired":2,"pair3":2}.get(name,0),
-                {"masked":1,"paired":2,"pair3":2}.get(name,0),num_warps=waves,num_stages=stages)
+                bm,bn,bk,rot,2 if name.startswith('pair') else {"weight":1,"scales":2,"masked":2}.get(name,0),
+                2 if name.startswith('pair') else int(name=="masked"),num_warps=waves,num_stages=stages)
         if not rot:
             fused_rope_inplace(z.view(t,64,512)[...,-64:],None,table,positions=positions)
         return z

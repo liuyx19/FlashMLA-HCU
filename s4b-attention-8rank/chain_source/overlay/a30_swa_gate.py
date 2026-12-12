@@ -55,6 +55,13 @@ def eligible(layer, backend, pool, batch):
 
 def enable(layer, backend, pool, batch):
     chosen = eligible(layer, backend, pool, batch)
+    import cp8_fusion as state
+    if (state.variant in ("r3cp", "r3all") and layer.layer_id == 0 and layer.compress_ratio == 0
+            and batch.forward_mode.is_context_parallel_extend() and batch.extend_seq_lens_cpu is not None
+            and sum(batch.extend_seq_lens_cpu) <= 64 and layer.indexer is None and layer.compressor is None):
+        if not (chosen and control[0]):
+            state.overlap_hits += 1
+        return True
     if not chosen:
         return False
     if control[0] == 0:

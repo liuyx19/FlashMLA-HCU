@@ -15,10 +15,25 @@ tiles = {
     "single": (64,256,64,4,1),
     "eight": (128,256,64,8,2),
     "pre": (64,128,64,4,3),
+    "m16": (16,128,64,4,2),
+    "m16k": (16,128,128,4,2),
+    "m16w": (16,256,64,4,2),
+    "m32k": (32,128,128,4,2),
+    "m16s": (16,64,64,2,2),
+    "m16x": (16,64,128,2,2),
+    "m32x": (32,64,128,2,2),
+    "n128": (128,128,64,4,2),
+    "m256": (256,128,64,8,2),
+    "wide1": (128,256,64,8,1),
+    "m128k": (128,128,128,8,2),
 }
 
 
 def enabled(t):
+    if r1.round3():
+        return 1 <= t <= 16 or 512 <= t <= 4096
+    if os.getenv("CP8_SMALL_SCREEN"):
+        return 1 <= t <= 16
     return 512 <= t <= 4096 and (bool(screen) or r1.variant in ("r2", "r2paired"))
 
 
@@ -83,7 +98,10 @@ def output(x, weight, angular, bucket, padded, replay):
                 except Exception as e:
                     print(f"R2ERR {t} {name} {str(e)[-250:]}",flush=True)
         return ref
-    result = run("deep" if t < 1024 else "eight")
+    if r1.variant in ("r3safe", "r3final") and t >= 2048:
+        result = run("m128k")
+    else:
+        result = run("m16k" if t <= 16 else "deep" if t < 1024 else "eight")
     if r1.audit:
         ref = reference()
         if not torch.equal(ref.quantized, result.quantized) or not torch.equal(ref.scales, result.scales):

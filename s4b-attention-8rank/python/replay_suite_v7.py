@@ -133,8 +133,13 @@ records=[]
 from compare_state import compare
 import cp8_fusion as fusion
 import cp8_query
+if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final'}:
+ import cp8_tune
+ cp8_tune.install()
 variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
-if len(variants)>1 and (variants[0] not in ('baseline','bfwide') or not args.warmup):
+if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
+ parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3') or not args.warmup):
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
@@ -144,11 +149,13 @@ try:
   paired={name:[] for name in variants}
   for ordinal in range((args.warmup+args.repeats)*len(variants)):
    i,slot=divmod(ordinal,len(variants))
-   fusion.variant=variants[(slot+i)%len(variants)]
+   label=variants[(slot+i)%len(variants)]
+   fusion.variant='r2paired' if label=='r2control' else label
    fusion.audit=i==0
    fusion.hits=0
    cp8_query.hits=0
-   records=paired[fusion.variant]
+   fusion.small_hits=fusion.overlap_hits=0
+   records=paired[label]
    print('LOADING',case_name,rank,i,'current_device',torch.cuda.current_device(),flush=True)
    import sglang.srt.models.deepseek_v4 as model
    for name in ['_FREQS_CIS_TO_COS_SIN','_fused_qnorm_rope_cos_sin_cache']:
@@ -167,6 +174,9 @@ try:
    torch.cuda.synchronize();torch.distributed.barrier()
    start=torch.cuda.Event(enable_timing=True);end=torch.cuda.Event(enable_timing=True)
    flash_calls_before=source_flash_calls
+   if os.getenv('CP8_PROFILE'):
+    import cp8_r3
+    cp8_r3.profile(state['layer'],state['backend'],flash,scores)
    start.record();wall=time.perf_counter()
    with torch.inference_mode(),forward_context(ForwardContext(state['backend'])):
     if os.getenv('CP8_TRACE') and i==args.warmup:
@@ -179,7 +189,10 @@ try:
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
    records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
-   records[-1].update(variant=fusion.variant,hits=fusion.hits,q_hits=cp8_query.hits)
+   if os.getenv('CP8_PROFILE'):
+    records[-1]['stages']=[(name,a.elapsed_time(b),stream) for name,a,b,stream in cp8_r3.events]
+   records[-1].update(variant=label,hits=fusion.hits,q_hits=cp8_query.hits)
+   records[-1].update(linears=fusion.small_hits,overlap=fusion.overlap_hits)
    if len(variants)>1:
     if slot==0:
      first=result.detach().clone()

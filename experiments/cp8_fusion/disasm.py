@@ -9,7 +9,7 @@ import sys
 
 def analyze(path):
     src = path.with_suffix('.source').read_text()
-    if 'cp8_fusion.py' not in src and 'cp8_query.py' not in src:
+    if not any(file in src for file in ('cp8_fusion.py','cp8_query.py','cp8_tune.py')):
         return
     info = json.loads(path.with_suffix('.json').read_text())
     m,k,n = re.search(r'tensor<(\d+)x(\d+)xi8> \* tensor<\d+x(\d+)xi8>',src).groups()
@@ -33,7 +33,7 @@ def analyze(path):
 
 
 root = Path('../runtime-install/triton-cache')
-rows = [analyze(p) for key in ('grouped_mm','expand') for p in root.glob('*/'+key+'.hsaco')]
+rows = [analyze(p) for key in ('grouped_mm','expand','linear') for p in root.glob('*/'+key+'.hsaco')]
 rows = [r for r in rows if r]
 def emit(stream):
     writer = csv.DictWriter(stream,fieldnames=rows[0],lineterminator='\n')

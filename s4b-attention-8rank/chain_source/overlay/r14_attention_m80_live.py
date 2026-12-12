@@ -74,7 +74,7 @@ def use_bucket(layer, rows, positions, batch):
         if rank == 0:
             print('SCNET_M80_ROUTED', rid, int(enabled), flush=True)
     import cp8_r2
-    if (cp8_r2.enabled(shape) and enabled and not audit and layer.layer_id <= 20
+    if (cp8_r2.enabled(shape) and enabled and not audit and (layer.layer_id <= 20 or shape <= 16)
             and rows.shape[1:] == (64, 512) and rows.is_contiguous()
             and positions.shape == (shape,) and positions.is_contiguous()
             and positions.dtype == torch.int64 and eligible(batch, rows)):
