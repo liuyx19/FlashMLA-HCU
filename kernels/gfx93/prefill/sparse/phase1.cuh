@@ -2553,7 +2553,10 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     float row_max = -INFINITY;
     float row_max_soft = -INFINITY;
     float row_sum = 0.0f;
-    const float kRescaleThresRaw = __int_as_float(__builtin_amdgcn_readfirstlane(__float_as_int(6.0f / params.sm_scale)));
+    // Keep the reciprocal in the query body; a loop-invariant VGPR can spill across persistent waves.
+    float scale_for_threshold = params.sm_scale;
+    if constexpr (PERSIST_LOCKSTEP) asm volatile("" : "+s"(scale_for_threshold));
+    const float kRescaleThresRaw = __int_as_float(__builtin_amdgcn_readfirstlane(__float_as_int(6.0f / scale_for_threshold)));
     const float sl2 = params.sm_scale_div_log2;
 
     auto process_block = [&]<bool IS_FIRST, bool CHECK_REM>(int block_idx) {
@@ -2754,7 +2757,7 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         auto* own_u32 = reinterpret_cast<__attribute__((address_space(3))) uint32_t*>(own_slot_u32);
         own_u64[lane_idx] = p_own.data_u64;
         if constexpr (!IS_FIRST) {
-            if (lane_idx < 16) own_f32[128 + lane_idx] = my_scale;
+            if (do_rescale && lane_idx < 16) own_f32[128 + lane_idx] = my_scale;
             if (lane_idx == 0) own_u32[144] = do_rescale;
         }
         // Barrier 4: peer's P + scale visible in peer_slot!
