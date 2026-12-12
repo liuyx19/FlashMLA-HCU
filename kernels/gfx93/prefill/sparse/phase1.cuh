@@ -2364,8 +2364,12 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         for (int p = 0; p < 3; ++p) {
             int raw = local_idx[p];
             if (raw >= 0 && raw < params.s_kv) {
-                int b = raw >> shift;
-                if (b > 511) b = 511;
+                // Large tables mix sliding-window hits into the sparse scan.
+                // Use the high nine bits of a multiplicative hash only for
+                // bucketing. The original KV row stays in local_idx.
+                const int b = (params.s_kv > 65536)
+                    ? static_cast<int>((static_cast<uint32_t>(raw) * 0x9e3779b9u) >> 23)
+                    : (raw >> shift);
                 local_bkt[p] = b;
                 atomicAdd(&sHist[b], 1u);
             } else {
@@ -2798,6 +2802,16 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
             acco_f32[1][3] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, vb.data_64[1], acco_f32[1][3]);
 
             vb.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, 3072);
+            // All reads of half 0 have been issued. Complete them across the CTA
+            // before staging the next KV and overlap H1 with the remaining MMACs.
+            if (has_next) {
+                __builtin_amdgcn_sched_barrier(0);
+                asm volatile("s_waitcnt lgkmcnt(0)\n\t s_barrier\n\t" ::: "memory");
+                __builtin_amdgcn_sched_barrier(0);
+                store_kv_lds.template operator()<0>();
+                issue_kv_reg.template operator()<1>(cur_kv_row);
+            }
+
             acco_f32[0][4] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  va.data_64[0], acco_f32[0][4]);
             acco_f32[0][5] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  va.data_64[1], acco_f32[0][5]);
             acco_f32[1][4] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, va.data_64[0], acco_f32[1][4]);
@@ -2807,15 +2821,6 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
             acco_f32[0][7] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  vb.data_64[1], acco_f32[0][7]);
             acco_f32[1][6] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, vb.data_64[0], acco_f32[1][6]);
             acco_f32[1][7] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, vb.data_64[1], acco_f32[1][7]);
-        }
-
-        // Barrier 5: Half 0 free -> store NEXT Half 0 & pre-issue NEXT Half 1!
-        if (has_next) {
-            __builtin_amdgcn_sched_barrier(0);
-            asm volatile("s_waitcnt lgkmcnt(0)\n\t s_barrier\n\t" ::: "memory");
-            __builtin_amdgcn_sched_barrier(0);
-            store_kv_lds.template operator()<0>();
-            issue_kv_reg.template operator()<1>(cur_kv_row);
         }
 
         // PV Panel 1 (Half 1: 4 ds_read_m32x16f16_alt -> 16 MMACs!)
