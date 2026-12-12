@@ -2217,9 +2217,9 @@ void KernelTemplate_KV32_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICE
 }
 
 
-static __device__ uint32_t g_2x2_done = 0u;
-static __device__ uint32_t g_2x2_tail = 0u;
-static __device__ uint32_t g_2x2_exit = 0u;
+// Performance hint only. Each persistent CTA releases its own votes.
+// No query ownership, memory visibility or forward progress depends on it.
+static __device__ uint32_t g_prefill_progress = 0u;
 
 static __device__ __forceinline__ uint32_t load_coherent_u32(const uint32_t* ptr) {
     uint32_t val;
@@ -2228,8 +2228,8 @@ static __device__ __forceinline__ uint32_t load_coherent_u32(const uint32_t* ptr
     return val;
 }
 
-template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES, bool PERSIST_LOCKSTEP, bool PIPELINE>
-__device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP, PIPELINE>::devfunc(const SparseAttnFwdParams &params) {
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES, bool PERSIST_LOCKSTEP, bool PIPELINE, bool WIDE>
+__device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP, PIPELINE, WIDE>::devfunc(const SparseAttnFwdParams &params) {
     extern __shared__ Element smem[];
     const int bidh = __builtin_amdgcn_readfirstlane(static_cast<int>(blockIdx.x));
     const int block_y = __builtin_amdgcn_readfirstlane(static_cast<int>(blockIdx.y));
@@ -2241,24 +2241,22 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     while (true) {
         int s_q_idx = block_y;
         if constexpr (PERSIST_LOCKSTEP) {
-            if (wave_id < full_waves) {
-                s_q_idx = __builtin_amdgcn_readfirstlane(wave_id * num_ctas + block_y);
-            } else {
-                // Work-steal remaining tail queries (rem_q < 240) immediately without waiting for barrier
-                int claimed = -1;
-                if (rem_q > 0) {
-                    int* s_claim_ptr = reinterpret_cast<int*>(smem);
-                    if (threadIdx.x == 0) {
-                        s_claim_ptr[0] = static_cast<int>(atomicAdd(&g_2x2_tail, 1u));
-                    }
-                    __syncthreads();
-                    claimed = __builtin_amdgcn_readfirstlane(s_claim_ptr[0]);
-                    __syncthreads();
-                }
-                if (claimed < 0 || claimed >= rem_q) {
-                    break;
-                }
-                s_q_idx = __builtin_amdgcn_readfirstlane(full_waves * num_ctas + claimed);
+            // Own the same slot in each wave, including an incomplete tail.
+            if (wave_id >= full_waves && block_y >= rem_q) break;
+            s_q_idx = __builtin_amdgcn_readfirstlane(wave_id * num_ctas + block_y);
+
+            // Transpose only complete slabs. A short contiguous strip keeps
+            // sliding windows together. Interleaving strips reaches farther
+            // into the sparse history without increasing the number of CTAs.
+            constexpr int strip = WIDE ? 30 : 24;
+            constexpr int waves = WIDE ? 5 : 3;
+            constexpr int width = 240 * waves;
+            const int base_q = (s_q_idx / width) * width;
+            if (base_q <= params.s_q - width) {
+                const int local = s_q_idx - base_q;
+                const int strip_id = (local % 240) / strip;
+                s_q_idx = __builtin_amdgcn_readfirstlane(
+                    base_q + (strip_id * waves + local / 240) * strip + local % strip);
             }
         }
         int tidx_raw = threadIdx.x;
@@ -3008,49 +3006,36 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         if constexpr (!PERSIST_LOCKSTEP) {
             break;
         } else {
-            if (wave_id + 1 < full_waves) {
-                __syncthreads();
-                if (threadIdx.x == 0) {
-                    __threadfence();
-                    const uint32_t tk = atomicAdd(&g_2x2_done, 1u);
-                    const uint32_t target = static_cast<uint32_t>((wave_id + 1) * num_ctas - 32);
-                    if (tk + 1u < target) {
-                        while (load_coherent_u32(&g_2x2_done) < target) {
-                            __builtin_amdgcn_s_sleep(2);
-                        }
+            // Limit the lead of early CTAs. An overlapping invocation may
+            // release a wait early, but never changes which rows get processed.
+            __syncthreads();
+            if (threadIdx.x == 0 && wave_id + 1 < full_waves) {
+                const uint32_t reached = atomicAdd(&g_prefill_progress, 1u) + 1u;
+                const uint32_t goal = (wave_id + 1) * num_ctas - 32;
+                if (reached < goal) {
+                    #pragma unroll 1
+                    for (int poll = 0; poll < 128; ++poll) {
+                        if (load_coherent_u32(&g_prefill_progress) >= goal) break;
+                        __builtin_amdgcn_s_sleep(2);
                     }
                 }
-                __syncthreads();
-            } else if (wave_id + 1 == full_waves) {
-                __syncthreads();
-                if (threadIdx.x == 0) {
-                    __threadfence();
-                    atomicAdd(&g_2x2_done, 1u);
-                }
-                __syncthreads();
             }
+            __syncthreads();
+            if (wave_id == full_waves) break;
             ++wave_id;
         }
     } // end while
     if constexpr (PERSIST_LOCKSTEP) {
-        __syncthreads();
-        if (threadIdx.x == 0) {
-            __threadfence();
-            if (atomicAdd(&g_2x2_exit, 1u) == static_cast<uint32_t>(num_ctas - 1)) {
-                atomicExch(&g_2x2_done, 0u);
-                atomicExch(&g_2x2_tail, 0u);
-                atomicExch(&g_2x2_exit, 0u);
-                __threadfence();
-            }
-        }
+        if (threadIdx.x == 0 && full_waves > 1)
+            atomicSub(&g_prefill_progress, static_cast<uint32_t>(full_waves - 1));
     }
 }
 
-template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES, bool PERSIST_LOCKSTEP, bool PIPELINE>
-void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP, PIPELINE>::run(const SparseAttnFwdParams &params) {
+template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES, bool PERSIST_LOCKSTEP, bool PIPELINE, bool WIDE>
+void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP, PIPELINE, WIDE>::run(const SparseAttnFwdParams &params) {
     KU_ASSERT(params.h_kv == 1);
     KU_ASSERT(params.topk > 0);
-    auto kernel = &sparse_attn_fwd_kernel<KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP, PIPELINE>>;
+    auto kernel = &sparse_attn_fwd_kernel<KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, SORT_INDICES, PERSIST_LOCKSTEP, PIPELINE, WIDE>>;
     constexpr size_t smem_size = SORT_INDICES ? 21504 : 20480;
     const int grid_y = PERSIST_LOCKSTEP ? 240 : params.s_q;
     dim3 grid((params.h_q + B_H - 1) / B_H, grid_y, 1);
@@ -3064,10 +3049,13 @@ static void run_h64_fast_path(const SparseAttnFwdParams& params) {
         if (params.h_q == 64 && params.split_b == 0 && params.topk <= 640) {
             if (params.topk <= 128) {
                 KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, false, false>::run(params);
-            } else if (params.s_kv > 120000 && params.s_kv <= 220000 && params.s_q > 240) {
-                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, true>::run(params);
+            } else if (params.s_kv > 120000 && params.s_q > 240) {
+                if (params.s_kv > 220000) {
+                    KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, true, true, true>::run(params);
+                } else {
+                    KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, true>::run(params);
+                }
             } else if (params.s_kv > 220000) {
-                // Keep the shorter live ranges of the original bandwidth-bound path.
                 KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, false, false>::run(params);
             } else {
                 KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, false>::run(params);
