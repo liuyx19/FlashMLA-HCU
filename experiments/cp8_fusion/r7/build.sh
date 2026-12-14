@@ -16,6 +16,7 @@ for spec in "$@"; do
         rot) flags=(-DR7_ROTATE=1) ;;
         rotpair) flags=(-DR7_ROTATE=1 -DR7_HEAD_PAIR=1) ;;
         rotcompact) flags=(-DR7_ROTATE=1 -DR7_COMPACT=1) ;;
+        tails) flags=(-DR7_ROTATE=1 -DR7_COMPACT=1 -DR7_TAILS=1) ;;
         proj) src="$dir/proj.hip" ;;
         swz) src="$dir/proj.hip"; flags=(-DR7_SWZ=1) ;;
         direct) src="$dir/proj.hip"; flags=(-DR7_DIRECT=1) ;;

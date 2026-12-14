@@ -55,6 +55,9 @@ def library(name, symbol, ptrs, ints):
 
 def install(scores,dg,spec):
     global prefix_score
+    if options.get("CP8_R7_META")=="1":
+        import cp8_r7_meta
+        cp8_r7_meta.install()
     if options.get("CP8_R7_COMPACT"):
         prefix_score=dg.function(spec["dir"]+"/score.so",spec["hash"]["score.so"],"dg_hist_score")
         if options.get("CP8_R7_LAZY"):
@@ -62,10 +65,13 @@ def install(scores,dg,spec):
             def scope(q,width,step,q_lens_cpu,blocks):
                 # A declined band still gets a complete R5 score tensor from
                 # cp8_r5.wrap; a successful compact band needs no dense storage.
-                if (enabled and blocks is None and len(q)==4096 and q_lens_cpu
-                        and len(q_lens_cpu)==1 and sum(q_lens_cpu)==len(q)
-                        and (step,width) in ((1024,262144),(2048,131072))):
-                    hits.append("lazy_scope")
+                # step is a capacity. M19 balances the actual bands below it.
+                supported=(len(q)==4096 and width in (262144,131072)) or (
+                    options.get("CP8_R7_TAILS")=="1" and len(q)==3828 and width==130000)
+                if (enabled and blocks is None and supported and q_lens_cpu
+                        and len(q_lens_cpu)==1 and step>0
+                        and not torch.cuda.is_current_stream_capturing()):
+                    hits.append(f"lazy_scope_{step}")
                     return None
                 return original_scope(q,width,step,q_lens_cpu,blocks)
             scores.create_score_scope=scope
@@ -196,7 +202,8 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
     import cp8_fusion
     import cp8_compact
     m,n=len(q),len(kv[0])
-    if ((m,n,width) not in cp8_r5.plans or n not in (131072,262144)
+    tail=options.get("CP8_R7_TAILS")=="1" and m in (1920,1908) and n==width==130000
+    if (not (tail or ((m,n,width) in cp8_r5.plans and n in (131072,262144)))
             or q.shape[1:]!=(32,128) or kv[0].shape!=(n,64) or kv[1].shape!=(n,)
             or q.dtype!=torch.bfloat16 or kv[0].dtype not in (torch.int8,torch.uint8)
             or kv[1].dtype!=torch.int32 or weights.dtype!=torch.float32
@@ -205,13 +212,13 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
             or not all(x.is_contiguous() and x.device==q.device for x in (q,*kv,weights,ks,ke,lengths))
             or torch.cuda.is_current_stream_capturing()):
         return False
-    splits,mode=cp8_r5.plans[(m,n,width)]
+    splits,mode=(8,0) if tail else cp8_r5.plans[(m,n,width)]
     repair=None
     if options.get("CP8_R7_REPAIR")=="1":
         from r14_attention_m19_live import launcher
         repair=launcher(1024,8192 if n==262144 else 4096)
     result=cp8_compact.select(q,*kv,weights,ks,ke,prefix_score,
-          library("rotcompact","r7_compact",12,6),splits,mode,16384,n//8,
+          library("tails" if tail else "rotcompact","r7_compact",12,6),splits,mode,16384,n//8,
           diagnostic=cp8_fusion.audit,
           selector=library("select","r7_track" if repair else "r7_select",5,2),
           lengths=lengths,repair=repair,hits=hits)

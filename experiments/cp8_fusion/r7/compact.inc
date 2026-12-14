@@ -70,14 +70,23 @@ int r7_compact(const detail::bf16_t* q, const uint8_t* k, const int* sf,
                const float *prefix, float *bounds, float *values, int *ids,
                int *counts, int *invalid, int m, int n, int first, int cap,
                int splits, int contiguous, hipStream_t stream) {
-    if (m<=0 || m%32 || n%128 || first%128 || first<512 || first>=n ||
-        cap<513 || cap>INT_MAX/m || splits<1 || splits>m/32) return -1;
+    if (m<=0 || first%128 || first<512 || first>=n ||
+        cap<513 || cap>INT_MAX/m || splits<1 || splits>(m+31)/32) return -1;
+#ifndef R7_TAILS
+    if (m%32 || n%128) return -1;
+#endif
     prefix_bound<<<m,256,0,stream>>>(prefix,ks,ke,bounds,values,ids,counts,invalid,first,cap,n);
     auto err=hipGetLastError();
     if (err!=hipSuccess) return err;
     Compact params{bounds,ids,counts,invalid,cap,first};
+#ifdef R7_TAILS
+    bf16_fp4_persistent128_q16_kernel<true,true>
+        <<<((n-first+127)/128)*splits,256,0,stream>>>(q,k,sf,w,ks,ke,values,m,n,32,n,
+                                                    splits,contiguous!=0,0,params);
+#else
     bf16_fp4_persistent128_q16_kernel<false,false>
         <<<(n-first)/128*splits,256,0,stream>>>(q,k,sf,w,ks,ke,values,m,n,32,n,
                                                splits,contiguous!=0,0,params);
+#endif
     return hipGetLastError();
 }

@@ -52,7 +52,7 @@ def compare(folder, first):
         assert all(all(rank[k]==ranks[0][k] for k in props) for rank in ranks)
         assert ranks[0]['flashmla_library_sha256']=='efa66de664164628b2b53b37d4aa084cf37b470f8a1b32599d414524783aa605'
         assert ranks[0]['indexer_score_sha256']=='96ba60b87aeb467d0ff7be73b9c525f4e5a93eb2a298fb4f5953c7e2dcd161e3'
-        assert not {'CP8_R7_SCREEN','CP8_R7_CPU'}.intersection(ranks[0]['r7_options'])
+        assert not {'CP8_R7_SCREEN','CP8_R7_CPU','CP8_R7_KV'}.intersection(ranks[0]['r7_options'])
         assert all('stages' not in x for x in allrows)
         order=[x['warm'] for x in rows[0]]
         assert order==sorted(order,reverse=True) and order[0] and not order[-1], case

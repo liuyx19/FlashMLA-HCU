@@ -96,3 +96,29 @@ env CP8_PAIR=r6final,r7 CP8_R7_REUSE=1 CP8_R7_KEEP_CACHE=1 CP8_R7_STATE=1 CP8_CA
 env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_CASES=length-16385-v6/layer2,length-4099-v6/layer2,length-8193-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:18:00 experiments/cp8_fusion/run.sbatch
 env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_STATE=1 CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-131072-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:22:00 experiments/cp8_fusion/run.sbatch
 ```
+
+## G. 按行修复与第 0 页定位
+
+- [1424510](cp8-r7-repair.csv) 长 L2 三例 120.677 → 116.942 ms。524288 从 59.217 降至 54.891 ms。262144 从 35.932 升至 36.642 ms。初版延迟分配把容量当成分块实际行数，未命中。计时轮 432 个分块全部压缩，无整块回退。81 和 63 个同分分块各只需对 1 至 3 行重算。131072 仍走原路径。
+- [1424555](cp8-r7-lazy.csv) 修正延迟分配判断。M19 的容量分别为 1113、2227，实际均分成 1024、2048 行。524288 层 2 为 59.727 → 53.388 ms，262144 层 2 为 36.353 → 35.068 ms，各 9 轮均快。计时轮八卡的最大 PyTorch 已分配显存分别降低 792、730 MiB。两例状态检查均通过，独立回放有输出差异，与采集参考的最大绝对误差分别均为 0.046875 和 0.03125。
+- [1424483](cp8-r7-warm-reuse.csv) 保留分配器缓存十例，140.728 → 140.660 ms，降幅 0.05%，工作区复用的收益高度依赖清缓存方式。两侧状态各失败 5、6 次。
+- [1424502](cp8-r7-null.csv) 未启用 R7 优化的同版配对，三例状态各 5/48 失败，均在 rank 0 的 state['kv'][2][0]。独立回放输出也可不同。[1424543](cp8-r7-kv.csv) 采集 R6 四例八卡物理索引。4099、8193、16385 的压缩写入分别每卡有 2050、4097、8193 个槽位 0。源码 _low_ratio_compress_torch 将无效负位置映射到 0。三例的重映射前物理索引和最终 c2_sparse_page_indices 均未引用前 128 个槽位。16384 对照无槽位 0 写入。该证据支持无效槽位重复写入的解释，不能据此跳过状态检查或推定其它输入的结果。诊断作业不纳入性能统计。
+
+```bash
+env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_STATE=1 CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:22:00 experiments/cp8_fusion/run.sbatch
+env CP8_VARIANT=r6final CP8_R7_KV=1 CP8_R7_STATE=1 CP8_CASES=length-16385-v6/layer2,length-4099-v6/layer2,length-8193-v6/layer2,length-16384-v6/layer2 WARM=1 REPS=1 sbatch --time=00:12:00 experiments/cp8_fusion/run.sbatch
+python3 experiments/cp8_fusion/r7/kv.py ../replay-results/fusion-1424543 docs/results/cp8-r7-kv.csv
+```
+
+## H. 非整齐分块和单请求分页元数据
+
+- 1424608 单卡检查 130000 列、1920 和 1908 行。尾块列与行均开启边界保护，分组 8，跨步分配，M19 用 1024 线程、4096 采样。同分修复后 9.066 → 8.958 ms、9.046 → 8.728 ms。1424622 检查 260000 L2 八卡。
+- 单请求分页元数据将查询位置、实际长度、SWA 地址映射、窗口与偏移量写入同一 int32 存储。八卡 1424586 在 c0_combined_indices 首次对比失败，1424612 确认 HCU 路径在未使用列写零，Triton 通用路径写 -1。修正后只在 HCU 组件启用时进入，1424629 重测，保持所有字段检查。
+
+```bash
+bash experiments/cp8_fusion/r7/build.sh tails
+env R7_HIP_SELECT=1 R7_TEST=edges R7_COMPACT=tails CP8_R7_LIBS=rot,rotpair sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_STATE=1 CP8_CASES=length-260000-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:22:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_META=1 CP8_CASES=length-32768-v6/layer0,length-4099-v6/layer3 WARM=1 REPS=1 sbatch --time=00:10:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_META=1 CP8_R7_STATE=1 CP8_CASES=length-32768-v6/layer0,length-131072-v6/layer3,length-4096-v6/layer0,length-4099-v6/layer3,length-32769-v6/layer0,length-65536-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:26:00 experiments/cp8_fusion/run.sbatch
+```

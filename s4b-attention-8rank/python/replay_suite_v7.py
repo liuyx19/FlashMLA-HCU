@@ -229,7 +229,12 @@ try:
     cp8_r3.profile(state['layer'],state['backend'],flash,scores)
    start.record();wall=time.perf_counter()
    with torch.inference_mode(),forward_context(ForwardContext(state['backend'])):
-    if os.getenv('CP8_R7_CPU') and i==args.warmup:
+    if os.getenv('CP8_R7_KV') and i==args.warmup:
+     from cp8_r7_kv import trace as kv_trace
+     result,kv_records=kv_trace(attention_chain.run,state)
+     (outdir/(case_name.replace('/','-')+'-'+label+'-rank%d.kv'%rank)).write_text(
+         json.dumps(kv_records,indent=2))
+    elif os.getenv('CP8_R7_CPU') and i==args.warmup:
      import cProfile
      host_prof=cProfile.Profile()
      result=host_prof.runcall(attention_chain.run,state)

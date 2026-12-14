@@ -147,5 +147,8 @@ if __name__=="__main__":
             invoke(tracked,[x,ids,count,out,queue],[1,1024])
             assert queue.tolist()==[8,1,0]
     check(64,4096,2,1,1024,4096)
-    for m,n,splits,mode in [(1024,262144,8,1),(2048,131072,8,0),(4096,65536,16,0)]:
+    shapes=[(1024,262144,8,1),(2048,131072,8,0),(4096,65536,16,0)]
+    if os.getenv("R7_COMPACT")=="tails":
+        shapes=[(1920,130000,8,0),(1908,130000,8,0)]
+    for m,n,splits,mode in shapes:
         check(m,n,splits,mode,16384,n//8)
