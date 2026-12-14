@@ -13,6 +13,12 @@
 
 #include "utils.h"
 
+// R7 builds are separate DSOs. The bundled reference retains its original ABI.
+#ifndef R7_HEAD_PAIR
+#define R7_HEAD_PAIR 0
+#endif
+constexpr int QStages = R7_HEAD_PAIR ? 4 : 2;
+
 namespace lightop::fp4_mqa {
 namespace {
 
@@ -325,12 +331,12 @@ struct QHeadIssuer {
     static constexpr int Panels = Tile32x128::K / Tile32x128::PanelK;
     uint32x4_t rsrc;
     int voff[Panels];
-    int m0[2][Panels];  // [stage][panel]
+    int m0[QStages][Panels];  // [stage][panel]
 
     template <bool RowGuard>
     __device__ __forceinline__ void init(
         const bf16_t* q_tile, int stride_q, int valid_rows,
-        bf16_t (&q_lds)[2][Panels][Tile32x128::M * Tile32x128::PanelK]) {
+        bf16_t (&q_lds)[QStages][Panels][Tile32x128::M * Tile32x128::PanelK]) {
         // With one access per wave, the issue index is the wave index.
         const int wave = __builtin_amdgcn_readfirstlane(threadIdx.x / 64);
         const int lane = threadIdx.x % 64;
@@ -344,11 +350,14 @@ struct QHeadIssuer {
             voff[panel] = RowGuard && row >= valid_rows
                               ? -1 : (row * stride_q + col) * Traits::kElemBytes;
 #pragma unroll
-            for (int stage = 0; stage < 2; ++stage)
+            for (int stage = 0; stage < QStages; ++stage)
                 m0[stage][panel] = __builtin_amdgcn_readfirstlane(
                     static_cast<int>(reinterpret_cast<uintptr_t>(q_lds[stage][panel])) +
-                    wave * Traits::kElemsPerWarpAccess * Traits::kElemBytes +
-                    ((wrap_id * 2) << 16));
+                    wave * Traits::kElemsPerWarpAccess * Traits::kElemBytes
+#ifndef R7_LINEAR_LDS
+                    + ((wrap_id * 2) << 16)
+#endif
+                    );
         }
     }
 
@@ -379,6 +388,9 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
     constexpr int Waves = Tile32x128::Waves;
     constexpr int MTiles = Tile32x128::MTilesPerWave;
     constexpr int NTiles = Tile32x128::NTilesPerWave;
+#if R7_HEAD_PAIR || defined(R7_STATIC)
+    num_heads = 32; // dg_hist_score always passes 32.
+#endif
 
     // K staging ends before Q staging starts: both K halves are already in
     // b_reg, and the final K-read wait/barrier protects this LDS handoff.
@@ -386,9 +398,9 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
     // The two Q stages remain disjoint for next-head DirectToLDS prefetch.
     union alignas(1024) SharedLds {
         bf16_t k[2][Tile32x128::KHalfN * WK];
-        bf16_t q[2][2][BM * WK];
+        bf16_t q[QStages][2][BM * WK];
     };
-    static_assert(sizeof(SharedLds) == 2 * Tile32x128::KHalfN * WK * sizeof(bf16_t));
+    static_assert(sizeof(SharedLds) == QStages * 2 * BM * WK * sizeof(bf16_t));
     __shared__ SharedLds shared_lds;
     auto& k_lds = shared_lds.k;
     auto& q_lds = shared_lds.q;
@@ -475,6 +487,11 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
                              num_heads * BK, valid_m, q_lds);
         q_issuer.issue(0, 0);
         float w_raw;
+#if R7_HEAD_PAIR
+        q_issuer.issue(1, 1);
+        float w_second;
+        issue_w_head_soffset(w_second, w_rsrc, w_row_offset, 1);
+#endif
         issue_w_head_soffset(w_raw, w_rsrc, w_row_offset, 0);
         detail::wait_vmcnt0_dep(w_raw);
         asm volatile("s_barrier" ::: "memory");
@@ -529,7 +546,46 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
                 w_raw = next_w_raw;
             }
         };
+#if R7_HEAD_PAIR
+        // Keep the two current panels intact while both waves of prefetch run.
+        // No partial vmcnt assumption is needed at the pair boundary.
+        auto pair = [&](auto base, int head, auto more) {
+            constexpr int cur = decltype(base)::value;
+            constexpr int nxt = cur ^ 2;
+            float a, b;
+            if constexpr (decltype(more)::value) {
+                q_issuer.issue(nxt, head+2);
+                issue_w_head_soffset(a, w_rsrc, w_row_offset, head+2);
+            }
+            compute_head(std::false_type{}, head, cur);
+            w_raw = w_second;
+            if constexpr (decltype(more)::value) {
+                q_issuer.issue(nxt+1, head+3);
+                issue_w_head_soffset(b, w_rsrc, w_row_offset, head+3);
+            }
+            compute_head(std::false_type{}, head+1, cur+1);
+            if constexpr (decltype(more)::value) {
+                asm volatile("s_waitcnt lgkmcnt(0)" ::: "memory");
+                detail::wait_vmcnt0_dep(b);
+                asm volatile("s_barrier" ::: "memory");
+                w_raw = a;
+                w_second = b;
+            }
+        };
+        using Low = std::integral_constant<int,0>;
+        using High = std::integral_constant<int,2>;
+#pragma unroll 1
+        for (int h=0; h<28; h+=4) {
+            pair(Low{}, h, std::true_type{});
+            pair(High{}, h+2, std::true_type{});
+        }
+        pair(Low{}, 28, std::true_type{});
+        pair(High{}, 30, std::false_type{});
+#else
         int head = 0;
+#ifdef R7_STATIC
+#pragma unroll 1
+#endif
         for (; head + 2 < num_heads; head += 2) {
             compute_head(std::true_type{}, head, 0);
             compute_head(std::true_type{}, head + 1, 1);
@@ -537,6 +593,7 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
         if (head + 1 < num_heads)
             compute_head(std::true_type{}, head, 0);
         compute_head(std::false_type{}, num_heads - 1, (num_heads - 1) & 1);
+#endif
         accum_relu_paired(c_out, c_prev, w_prev0, w_prev1);
 
         // The output has local columns, but K staging used absolute K tiles so

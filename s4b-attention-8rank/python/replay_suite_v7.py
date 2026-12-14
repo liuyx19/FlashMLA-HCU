@@ -153,7 +153,7 @@ pack_sha=hashlib.sha256(pack_library.read_bytes()).hexdigest() if pack_library.e
 order_sha={name:hashlib.sha256(path.read_bytes()).hexdigest()
            for name in ('csa','replay')
            if (path:=pack_library.with_name(f'libcp8_{name}.so')).exists()}
-if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack','r5','r5csa','r6','r6final'}:
+if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack','r5','r5csa','r6','r6final','r7'}:
  import cp8_tune
  cp8_tune.install()
 variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
@@ -161,11 +161,14 @@ import cp8_r6
 if os.getenv('CP8_R6_TILES'):
  import cp8_r6_tiles
  cp8_r6_tiles.install()
-if os.getenv('CP8_R6_SCREEN') or {'r6','r6final'}.intersection(variants):
+if os.getenv('CP8_R6_SCREEN') or {'r6','r6final','r7'}.intersection(variants):
  cp8_r6.install()
+import cp8_r7
+if 'r7' in variants:
+ cp8_r7.install(scores)
 if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
  parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
-if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5') or not args.warmup):
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5','r6final') or not args.warmup):
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
@@ -180,8 +183,9 @@ try:
    i,slot=divmod(ordinal,len(variants))
    label=variants[(slot+i)%len(variants)]
    fusion.variant='r2paired' if label=='r2control' else label
-   cp8_r6.enabled=label in ('r6','r6final')
-   cp8_r6.final=label=='r6final'
+   cp8_r7.begin(label)
+   cp8_r6.enabled=label in ('r6','r6final','r7')
+   cp8_r6.final=label in ('r6final','r7')
    cp8_r6.hits=[]
    round5=label in ('r5','r5csa') or cp8_r6.enabled
    cp8_r5.enabled=label=='r5' or cp8_r6.enabled
@@ -241,6 +245,7 @@ try:
    records[-1]['pipe_tiles']=cp8_r4.tiles
    records[-1]['score_hits']=cp8_r5.hits
    records[-1]['r6_hits']=cp8_r6.hits
+   records[-1]['r7_hits']=cp8_r7.hits
    records[-1]['r6_tuned']=(cp8_r6.tuned or cp8_r6.final) and cp8_r6.enabled
    assert cp8_r4.prepared is None
    records[-1]['packed']=cp8_r4.pack_hits
@@ -267,6 +272,7 @@ try:
       order_sha256=order_sha,
       flashmla_source_revision=plan['flashmla_r20']['source_revision'],
       indexer_score_sha256=plan['three']['hash']['score.so'],
+      r7_libraries=cp8_r7.hashes, r7_options=cp8_r7.options,
       chain_source=source_identity,chain_modules=model_modules),indent=2))
  torch.distributed.barrier()
 finally:
