@@ -1,0 +1,11 @@
+#!/bin/bash
+#SBATCH -J cp8check
+#SBATCH -p hx1hdnormal01
+#SBATCH --gres=dcu:1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=12000M
+#SBATCH --time=00:08:00
+#SBATCH --output=build/cp8-%j.log
+set -eo pipefail
+source ../../../experiments/flashmla8rank_baseline/native_env.sh
+python -u experiments/cp8_fusion/r7/smoke.py

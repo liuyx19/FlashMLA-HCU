@@ -90,7 +90,12 @@ def output(x, weight, angular, bucket, padded, replay):
             bm,bn,bk,waves,stages = tiles["eight" if t < 1024 else "m128k"]
         grid = (triton.cdiv(t,bm)*(1024//bn),8)
         args = (q,w,z,xs,s,t,bm,bn,bk,True)
-        if active:
+        import cp8_r7
+        if cp8_r7.enabled and t >= 2048 and cp8_r7.projection(
+                "oa",(q,w,xs,s,z,None,None),
+                lambda:r1.grouped_mm[grid](*args,num_warps=waves,num_stages=stages)):
+            pass
+        elif active:
             cp8_r6.fast(r1.grouped_mm,grid,args,5,num_warps=waves,num_stages=stages)
             cp8_r6.hits.append("grouped_tuned" if tuned else "grouped")
         else:

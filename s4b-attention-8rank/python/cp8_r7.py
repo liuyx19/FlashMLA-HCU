@@ -107,3 +107,52 @@ def install(scores):
         hits.append("score_"+choice)
         return out
     scores.compute_score = score
+
+
+def projection(kind, args, reference):
+    import cp8_fusion
+    a, w, sx, sw, out, pos, table = args
+    t = len(a)
+    key = kind, t
+    cfg = options.get("CP8_R7_"+kind.upper())
+    check = "proj" in screen
+    if (not check and cfg is None) or (check and key in seen):
+        return False
+    qb = kind == "qb"
+    assert a.dtype == w.dtype == torch.int8 and sx.dtype == sw.dtype == torch.float32
+    assert all(x.is_contiguous() and x.device == a.device and x.data_ptr()%16 == 0
+               for x in (a,w,sx,sw,out))
+    assert w.shape == ((32768,1280) if qb else (8192,4096))
+    assert a.numel() == t*(1280 if qb else 32768) and sx.numel() == t*(1 if qb else 8)
+    assert sw.numel() == len(w) and out.shape == (t,len(w)) and out.dtype == torch.bfloat16
+    if qb:
+        assert pos.shape == (t,) and pos.dtype == torch.int64 and pos.is_contiguous()
+        assert table.is_contiguous() and table.dtype == torch.float32 and table.shape[1:] == (32,2)
+    fn = library("proj","cp8_projection",7,3)
+    ptrs = [x.data_ptr() if x is not None else None for x in args]
+    stream = torch.cuda.current_stream(a.device).cuda_stream
+
+    def run(index):
+        rc = fn(*ptrs,t,int(qb),index,stream)
+        if rc:
+            raise RuntimeError(("R7 projection",kind,index,rc))
+
+    if check or cp8_fusion.audit:
+        reference()
+        ref = out.clone()
+    if check:
+        seen.add(key)
+        base = measure(reference)
+        for i in range(5):
+            out.fill_(float("nan"))
+            run(i)
+            diff = int((out.view(torch.int16)!=ref.view(torch.int16)).sum())
+            ms = measure(lambda:run(i))
+            print(f"R7P {torch.distributed.get_rank()} {t} {kind} {i} {diff} {base} {ms}",flush=True)
+        out.copy_(ref)
+        return True
+    run(int(cfg))
+    if cp8_fusion.audit and not torch.equal(out.view(torch.int16),ref.view(torch.int16)):
+        raise ValueError(("R7 projection mismatch",kind,t,cfg))
+    hits.append(kind+"_"+cfg)
+    return True

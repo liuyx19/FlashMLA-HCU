@@ -15,3 +15,18 @@ env CP8_VARIANT=r6final CP8_PROFILE=1 CP8_CASES=length-32768-v6/layer0,length-32
 env CP8_VARIANT=r7 CP8_R7_SCREEN=score CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-131072-v6/layer2,length-65536-v6/layer2,length-32768-v6/layer2 WARM=1 REPS=1 sbatch --time=00:12:00 experiments/cp8_fusion/run.sbatch
 python3 experiments/cp8_fusion/r7_stages.py ../replay-results/fusion-1423948 --csv docs/results/cp8-r7-stages.csv
 ```
+
+## B. 手写投影与单卡检查
+
+WqB 采用 INT8 输入、INT32 MMAC、FP32 尺度先相乘、BF16 中间舍入和尾 64 维旋转。WoA 沿用 8 组及按行再按通道缩放。每次取 K64，寄存器预取下一块，两个 K32 的 MMAC 分别取各 lane 的低 8 和高 8 字节，保留所有乘积。LDS 使用行号异或处理相邻分组。五组配置依次为 128×128 四 wave 双缓冲、相同的单缓冲、128×128 八 wave、128×256 八 wave、256×128 八 wave。1424018 为八卡筛选。
+
+- 1424045 首次单卡加载。Score 两组输入和两种分片次序共 12 项逐位一致。投影配置 0、1 通过，配置 2 至 4 启动 512 线程超出隐含 256 上限，半数输出未写。修正为基于模板设置 launch bounds，单卡检查遇到差异即失败。
+- 1424067 重测 257、2048 行，两种投影各五组，共 20 项均无差异、无未写入输出。投影参考采用整数小范围确保 FP32 可精确累计，单卡数据不代表八卡真实激活。
+- gfx936 原始 Score 用 179 至 181 个 VGPR，linear 用 161 至 163 个，static 用 170 至 171 个，pair 用 223 至 224 个。pair 的 LDS 增加至 32 KiB。投影 3、4 的 private segment 为 8 至 20 字节，0 至 2 为零。build/r7-isa/summary.csv 记录静态计数，不能解释为动态执行次数。
+
+```bash
+bash experiments/cp8_fusion/r7/build.sh proj
+sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env CP8_VARIANT=r7 CP8_R7_SCREEN=proj CP8_CASES=length-32768-v6/layer0,length-16384-v6/layer0,length-16385-v6/layer0,length-130000-v6/layer0,length-260000-v6/layer0 WARM=1 REPS=1 sbatch --time=00:12:00 experiments/cp8_fusion/run.sbatch
+python3 experiments/cp8_fusion/r7/isa.py ../replay-bundle/repo/runtime/standalone/dg-three/score.so build/libr7_linear.so build/libr7_static.so build/libr7_pair.so build/libr7_proj.so
+```
