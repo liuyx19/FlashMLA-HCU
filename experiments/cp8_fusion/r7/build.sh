@@ -15,12 +15,18 @@ for spec in "$@"; do
         compact) flags=(-DR7_COMPACT=1) ;;
         rot) flags=(-DR7_ROTATE=1) ;;
         rotpair) flags=(-DR7_ROTATE=1 -DR7_HEAD_PAIR=1) ;;
+        triple2) flags=(-DR7_ROTATE=1 -DR7_TRIPLE=2) ;;
+        triple3) flags=(-DR7_ROTATE=1 -DR7_TRIPLE=3) ;;
+        tripcompact) flags=(-DR7_ROTATE=1 -DR7_TRIPLE=3 -DR7_COMPACT=1) ;;
         rotcompact) flags=(-DR7_ROTATE=1 -DR7_COMPACT=1) ;;
         tails) flags=(-DR7_ROTATE=1 -DR7_COMPACT=1 -DR7_TAILS=1) ;;
         proj) src="$dir/proj.hip" ;;
         swz) src="$dir/proj.hip"; flags=(-DR7_SWZ=1) ;;
         direct) src="$dir/proj.hip"; flags=(-DR7_DIRECT=1) ;;
+        wide) src="$dir/proj.hip"; flags=(-DR7_SWZ=1 -DR7_WIDE=1) ;;
+        dw) src="$dir/proj.hip"; flags=(-DR7_DIRECT=1 -DR7_WIDE=1) ;;
         select) src="$dir/select.hip" ;;
+        pages) src="$dir/pages.hip" ;;
         *) echo "unknown build $spec" >&2; exit 2 ;;
     esac
     "$ROCM_PATH/bin/hipcc" -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared \

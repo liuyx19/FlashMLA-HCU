@@ -33,8 +33,8 @@ def test(m,qb):
     name=os.getenv("R7_PROJ_LIB","proj")
     fn=function(f"build/libr7_{name}.so","cp8_projection",7,3)
     configs="0,1,2,3,4"
-    if name in ("swz","direct"):
-        configs=",".join(str(10*s+i) for s in range(3) for i in range(7))
+    if name in ("swz","direct","wide","dw"):
+        configs=",".join(str(10*s+i) for s in range(3) for i in range(5 if name=="dw" else 7))
     for config in map(int,os.getenv("R7_CONFIGS",configs).split(",")):
         def trial():
             invoke(fn,[a,w,sx,sw,out,pos,table],[m,int(qb),config])

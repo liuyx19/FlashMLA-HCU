@@ -122,3 +122,28 @@ env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TA
 env CP8_PAIR=r6final,r7 CP8_R7_META=1 CP8_CASES=length-32768-v6/layer0,length-4099-v6/layer3 WARM=1 REPS=1 sbatch --time=00:10:00 experiments/cp8_fusion/run.sbatch
 env CP8_PAIR=r6final,r7 CP8_R7_META=1 CP8_R7_STATE=1 CP8_CASES=length-32768-v6/layer0,length-131072-v6/layer3,length-4096-v6/layer0,length-4099-v6/layer3,length-32769-v6/layer0,length-65536-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:26:00 experiments/cp8_fusion/run.sbatch
 ```
+
+## I. 首次全量组合筛选和额外验证
+
+- 1424622 的 260000 L2 为 33.094 → 32.587 ms，144 个分块全部命中。1424629 的单请求元数据在 32768、4096 L0 节省 3.62%、7.01%。
+- 1424638 阵列的 0、4 分片 1424649、1424653 在 1024 和 1025 行的未使用 C0 列发现任意旧值。HCU 并非总是填零，修正前述判断。新增双预填校验，分别用 305419896 和 -12345678 预填，要求原 HCU 对有效区按位写出一致的索引与长度，其余位置保留预填。R7 为未使用列写零。重跑 1424674 的两个分片均通过。
+- [A 组](cp8-r7-a.csv) 64 例，676.109 → 620.206 ms，下降 8.27%，墙钟下降 8.23%，58 例更快。状态失败 5 对 4，最大采集差异均 2.78125。A 组只用于筛选，6 个完整原分片和 2 个复测分片，未拼接分片内部结果。最终组合独立测试。
+- [1424704](cp8-r7-rows.csv) 同版双路七例。4195 个有效行最大差异 0.0390625，293 个补齐行最大 2.140625。分组比较在计时外另存，检查 max(real,pad) 恢复原指标。回放有 sparse_prefill_cache 时用其真实查询数，单请求 CP 否则按轮转规则，无法确定时全数计入有效行。
+- [1424720](cp8-r7-pages.csv) HIP 直接统计每页索引计数，沿用原始 all-reduce 后用 4 个 wave 作有序扫描，固定容量时与 nonzero_static 逐项比较。8 例 70.249 → 68.731 ms，命中的 3 例节省 5.46%、8.74%、8.97%。
+- 1424672 两版三段预取均逐位一致。1024×262144 由 8.412 ms 变为 12.552、10.830 ms，压缩版含选择 13.116 ms。两段压缩版 179 个 VGPR、16 KiB LDS，三段压缩版 207 个 VGPR、24 KiB，均无寄存器溢出。[静态计数](cp8-r7-isa-pipeline.csv)包含两种 vmcnt 等待深度、尾块及基数选择。
+- K128 的 [216 组投影](cp8-r7-proj128.csv) 1424755、1424761 均逐位一致。4096 行寄存器预取最快 WqB 1.971、WoA 0.943 ms，仍慢于 1.255、0.735 ms。K128 直接写 LDS 也未超过原实现。
+
+```bash
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:45:00 --array=0-7 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:45:00 --array=0,4 experiments/cp8_fusion/run.sbatch
+python3 experiments/cp8_fusion/r7/results.py 1424676 1424650 1424651 1424652 1424674 1424654 1424655 1424638 --full --csv docs/results/cp8-r7-a.csv
+bash experiments/cp8_fusion/r7/build.sh triple2 triple3 tripcompact pages wide dw
+env R7_HIP_SELECT=1 R7_TEST=edges R7_COMPACT=tripcompact CP8_R7_LIBS=triple2,triple3 sbatch experiments/cp8_fusion/r7/smoke.sbatch
+python3 experiments/cp8_fusion/r7/isa.py build/libr7_rot.so build/libr7_rotcompact.so build/libr7_tails.so build/libr7_select.so build/libr7_triple2.so build/libr7_triple3.so build/libr7_tripcompact.so
+env CP8_PAIR=r6final,r7 CP8_R7_ROWS=1 CP8_R7_STATE=1 CP8_CASES=length-32769-v6/layer2,length-65539-v6/layer2,length-32769-v6/layer3,length-65539-v6/layer3,length-262147-v6/layer3,length-32769-v6/layer0,length-4099-v6/layer2 WARM=3 REPS=5 sbatch --time=00:18:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_PAGES=1 CP8_R7_STATE=1 CP8_R7_ROWS=1 CP8_CASES=length-32769-v6/layer24,length-4096-v6/layer24,length-524288-v6/layer24,length-4099-v6/layer2,length-32768-v6/layer2,length-32769-v6/layer3,length-131072-v6/layer3,length-4096-v6/layer0 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:32:00 experiments/cp8_fusion/run.sbatch
+env R7_TEST=proj R7_PROJ_LIB=wide sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env R7_TEST=proj R7_PROJ_LIB=dw sbatch experiments/cp8_fusion/r7/smoke.sbatch
+python3 experiments/cp8_fusion/r7/screen.py --projection build/cp8-1424755.log build/cp8-1424761.log --csv docs/results/cp8-r7-proj128.csv
+env CP8_PAIR=r6final,r7 CP8_R7_PAGES=1 CP8_R7_META=1 CP8_R7_GEOMETRY=1 CP8_R7_STATE=1 CP8_R7_ROWS=1 CP8_CASES=length-32769-v6/layer24,length-4096-v6/layer24,length-524288-v6/layer24,length-4099-v6/layer2,length-32768-v6/layer2,length-32769-v6/layer3,length-131072-v6/layer3,length-4096-v6/layer0 CP8_FIRST_WARM=1 WARM=1 REPS=1 sbatch --time=00:12:00 experiments/cp8_fusion/run.sbatch
+```

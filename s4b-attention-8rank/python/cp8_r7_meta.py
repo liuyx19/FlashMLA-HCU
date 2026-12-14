@@ -43,12 +43,16 @@ def _single(SEQ, EXT, START, POS, REQ, TOK, MAP, OUT,
         tl.store(OUT+8+N+TOTAL+r,length,r<N)
         j = tl.arange(0,128)[None,:]
         idx = (pos+1-length-first)[:,None]+j
-        # The active HCU combine operator zero-pads unused C0 columns.
+        # Initialize unused columns even when the HCU op leaves them unwritten.
         tl.store(OUT+8+2*N+TOTAL+r[:,None]*128+j,
                  tl.where(j<length[:,None],idx,0),r[:,None]<N)
 
 
 def build(mod, backend, batch, core, n):
+    if cp8_fusion.audit and cp8_r7.options.get("CP8_R7_GEOMETRY"):
+        print("R7_META",n,backend.forward_metadata.late_layer_tail is not None,
+              core.request_window_layout is not None,batch.extend_seq_lens_cpu,
+              mod.dsa_use_prefill_cp(batch),core.seq_lens_casual.shape,flush=True)
     if (backend.forward_metadata.late_layer_tail is not None or
             core.request_window_layout is not None or n<=0 or
             batch.extend_seq_lens_cpu is None or len(batch.extend_seq_lens_cpu)!=1
@@ -91,6 +95,26 @@ def build(mod, backend, batch, core, n):
         c0_combined_lens=out[8+n+total:8+2*n+total])
 
 
+def audit_window(cache,indices):
+    from sglang.srt.layers.attention.dsv4.sparse_prefill_utils import combine_topk_swa_indices
+    ref=cache.c0_combined_indices
+    lens=cache.c0_combined_lens
+    if indices.shape!=ref.shape or indices.dtype!=ref.dtype or indices.device!=ref.device:
+        raise ValueError("R7 window layout mismatch")
+    valid=torch.arange(128,device=ref.device)[None,:]<lens[:,None]
+    if not torch.equal(indices,ref.masked_fill(~valid,0)):
+        raise ValueError("R7 logical window mismatch")
+    # Identify exactly which columns the HCU reference actually writes.
+    for marker in (0x12345678,-12345678):
+        filled=torch.full_like(ref,marker)
+        actual,length=combine_topk_swa_indices(
+            torch.zeros_like(ref[:,:1]),cache.query_start_loc,cache.query_pos,
+            cache.seq_lens,cache.swa_gather_lens,torch.zeros_like(cache.seq_lens),
+            cache.swa_offsets[:-1],128,1,0,out_indices=filled)
+        if not torch.equal(actual,indices.masked_fill(~valid,marker)) or not torch.equal(lens,length):
+            raise ValueError(("R7 reference window write bounds",marker))
+
+
 def install():
     from sglang.srt.layers.attention import deepseek_v4_backend as mod
     cls=mod.DeepseekV4AttnBackend
@@ -109,6 +133,9 @@ def install():
             expected=parent()
             for name,value in vars(expected).items():
                 actual=getattr(result,name)
+                if name=="c0_combined_indices":
+                    audit_window(expected,actual)
+                    continue
                 if isinstance(value,torch.Tensor):
                     if (actual.dtype!=value.dtype or actual.device!=value.device or
                             not torch.equal(actual,value)):

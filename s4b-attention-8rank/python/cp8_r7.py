@@ -55,6 +55,9 @@ def library(name, symbol, ptrs, ints):
 
 def install(scores,dg,spec):
     global prefix_score
+    if options.get("CP8_R7_PAGES")=="1":
+        import cp8_r7_pages
+        cp8_r7_pages.install()
     if options.get("CP8_R7_META")=="1":
         import cp8_r7_meta
         cp8_r7_meta.install()

@@ -17,7 +17,11 @@
 #ifndef R7_HEAD_PAIR
 #define R7_HEAD_PAIR 0
 #endif
+#ifdef R7_TRIPLE
+constexpr int QStages = 3;
+#else
 constexpr int QStages = R7_HEAD_PAIR ? 4 : 2;
+#endif
 
 namespace lightop::fp4_mqa {
 namespace {
@@ -403,7 +407,7 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
     constexpr int Waves = Tile32x128::Waves;
     constexpr int MTiles = Tile32x128::MTilesPerWave;
     constexpr int NTiles = Tile32x128::NTilesPerWave;
-#if R7_HEAD_PAIR || defined(R7_STATIC)
+#if R7_HEAD_PAIR || defined(R7_STATIC) || defined(R7_TRIPLE)
     num_heads = 32; // dg_hist_score always passes 32.
 #endif
 
@@ -514,6 +518,11 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
         issue_w_head_soffset(w_raw, w_rsrc, w_row_offset, 0);
         detail::wait_vmcnt0_dep(w_raw);
         asm volatile("s_barrier" ::: "memory");
+#ifdef R7_TRIPLE
+        q_issuer.issue(1, 1);
+        float ahead;
+        issue_w_head_soffset(ahead, w_rsrc, w_row_offset, 1);
+#endif
 
         // Each head's epilogue is deferred into the next head's MMACs. The
         // first deferred epilogue adds relu(0)*0 = +0 to the +0-initialized
@@ -565,7 +574,34 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
                 w_raw = next_w_raw;
             }
         };
-#if R7_HEAD_PAIR
+#ifdef R7_TRIPLE
+        // One stage consumed, one pending and one newly issued. Each group
+        // contains two direct-to-LDS loads and one VGPR weight load.
+        auto triple = [&](auto stage, int head) {
+            constexpr int cur = decltype(stage)::value;
+            constexpr int nxt = (cur + 2) % 3;
+            q_issuer.issue(nxt, head+2);
+            float future;
+            issue_w_head_soffset(future, w_rsrc, w_row_offset, head+2);
+            compute_head(std::false_type{},head,cur);
+            asm volatile("s_waitcnt lgkmcnt(0) vmcnt(%2)\n\ts_barrier"
+                         : "+v"(ahead) : "v"(future), "n"(R7_TRIPLE) : "memory");
+            w_raw=ahead;
+            ahead=future;
+        };
+#pragma unroll 1
+        for (int head=0;head<30;head+=3) {
+            triple(std::integral_constant<int,0>{},head);
+            triple(std::integral_constant<int,1>{},head+1);
+            triple(std::integral_constant<int,2>{},head+2);
+        }
+        compute_head(std::false_type{},30,0);
+        asm volatile("s_waitcnt lgkmcnt(0)" ::: "memory");
+        detail::wait_vmcnt0_dep(ahead);
+        asm volatile("s_barrier" ::: "memory");
+        w_raw=ahead;
+        compute_head(std::false_type{},31,1);
+#elif R7_HEAD_PAIR
         // Keep the two current panels intact while both waves of prefetch run.
         // No partial vmcnt assumption is needed at the pair boundary.
         auto pair = [&](auto base, int head, auto more) {

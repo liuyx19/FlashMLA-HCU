@@ -22,27 +22,33 @@ struct Tile {
     static constexpr int N = QB ? 32768 : 8192;
     static constexpr int NT = 64 * (BM/WM) * (BN/WN);
     static constexpr int Rows = BM + BN;
-    static constexpr int Count = Rows * 4 / NT;
-    static_assert(Rows * 4 % NT == 0 && BN <= 512 && 512 % BN == 0);
+#ifdef R7_WIDE
+    static constexpr int C = 8;
+#else
+    static constexpr int C = 4;
+#endif
+    static constexpr int Count = Rows * C / NT;
+    static_assert(Rows * C % NT == 0 && BN <= 512 && 512 % BN == 0);
     static constexpr int RM = WM / 16;
     static constexpr int RN = WN / 16;
-    struct Cache { i4 panel[Double ? 2 : 1][Rows*4]; };
+    struct Cache { i4 panel[Double ? 2 : 1][Rows*C]; };
     struct Loads { i4 v[Count]; };
 
 #ifdef R7_DIRECT
     static __device__ __forceinline__ void issue(i4* ptr,desc a,desc b,int m0,int n0,
                                                   int m,int column) {
-        static_assert(Double && BM*4%NT==0 && BN*4%NT==0);
+        static_assert(Double && BM*C%NT==0 && BN*C%NT==0);
         const int lane=threadIdx.x&63;
         const int wave=__builtin_amdgcn_readfirstlane(threadIdx.x/64);
         #pragma unroll
         for (int i=0;i<Count;++i) {
             int id=i*NT+wave*64+lane;
-            int row=id/4;
-            int chunk=(lane&3)^(row&2);
+            int row=id/C;
+            int chunk=(lane&(C-1))^((row&(C/2-1))*2);
+            if constexpr (C==4) chunk=(lane&3)^(row&2);
             int v;
             desc rs;
-            if (i*NT<BM*4) {
+            if (i*NT<BM*C) {
                 rs=a;
                 v=(m0+row<m ? ((m0+row)*G+(QB ? 0 : n0/1024))*K+16*chunk : -1);
             } else {
@@ -62,6 +68,11 @@ struct Tile {
 #endif
 
     static __device__ __forceinline__ int swizzle(int r, int j) {
+        if constexpr (C==8) {
+            if constexpr (Layout==2) return r*8 + (j^(r&7));
+            if constexpr (Layout==3) return r*8 + (j^((r>>1)&7));
+            return r*8 + (j^((r&3)*2));
+        }
         if constexpr (Layout==1) return r*4 + (j^(r&2));
         if constexpr (Layout==2) return (r>>3)*32 + j*8 + (r&7);
         if constexpr (Layout==3) return r*4 + (j^((r>>1)&3));
@@ -72,7 +83,7 @@ struct Tile {
         Loads x;
         #pragma unroll
         for (int i=0; i<Count; ++i) {
-            int id = i*NT + threadIdx.x, r = id/4, j = id%4;
+            int id = i*NT + threadIdx.x, r = id/C, j = id%C;
             int row = ((m0+r < m ? m0+r : 0)*G + (QB ? 0 : n0/1024));
             if (r<BM) x.v[i] = a[row*(K/16)+k0+j];
             else x.v[i] = w[(n0+r-BM)*(K/16)+k0+j];
@@ -83,7 +94,7 @@ struct Tile {
         #pragma unroll
         for (int i=0; i<Count; ++i) {
             int id = i*NT + threadIdx.x;
-            buf[swizzle(id/4,id%4)] = x.v[i];
+            buf[swizzle(id/C,id%C)] = x.v[i];
         }
     }
 };
@@ -118,24 +129,27 @@ void projection(const i4* __restrict__ a, const i4* __restrict__ w,
     T::put(sm.panel[0],T::fetch(a,w,m0,n0,m,0));
     __syncthreads();
 #endif
+    constexpr int Steps = T::K/(16*T::C);
     #pragma unroll 2
-    for (int kk=0; kk<T::K/64; ++kk) {
+    for (int kk=0; kk<Steps; ++kk) {
         int stage = Double ? kk&1 : 0;
         const i4* buf = sm.panel[stage];
 #ifdef R7_DIRECT
-        if (kk+1<T::K/64)
-            T::issue(sm.panel[stage^1],ar,br,m0,n0,m,(kk+1)*64);
+        if (kk+1<Steps)
+            T::issue(sm.panel[stage^1],ar,br,m0,n0,m,(kk+1)*16*T::C);
 #else
         typename T::Loads next;
-        if (kk+1<T::K/64) next=T::fetch(a,w,m0,n0,m,4*(kk+1));
+        if (kk+1<Steps) next=T::fetch(a,w,m0,n0,m,T::C*(kk+1));
 #endif
+        #pragma unroll
+        for (int sub=0;sub<T::C;sub+=4) {
         i4 lhs[RM], rhs[RN];
         #pragma unroll
         for (int i=0;i<RM;++i)
-            lhs[i]=buf[T::swizzle(mr+16*i+lane%16,lane/16)];
+            lhs[i]=buf[T::swizzle(mr+16*i+lane%16,sub+lane/16)];
         #pragma unroll
         for (int j=0;j<RN;++j)
-            rhs[j]=buf[T::swizzle(BM+nr+16*j+lane%16,lane/16)];
+            rhs[j]=buf[T::swizzle(BM+nr+16*j+lane%16,sub+lane/16)];
         #pragma unroll
         for (int h=0;h<2;++h) {
             #pragma unroll
@@ -149,16 +163,18 @@ void projection(const i4* __restrict__ a, const i4* __restrict__ w,
                 }
             }
 #ifndef R7_DIRECT
-            if (h==0 && kk+1<T::K/64) {
+            if (sub+4==T::C && h==0 && kk+1<Steps) {
                 if constexpr (!Double) __syncthreads();
                 T::put(sm.panel[Double ? stage^1 : 0],next);
             }
 #endif
         }
 #ifdef R7_DIRECT
-        if (kk+1<T::K/64) T::wait();
+        }
+        if (kk+1<Steps) T::wait();
 #else
-        if (kk+1<T::K/64) __syncthreads();
+        }
+        if (kk+1<Steps) __syncthreads();
 #endif
     }
     #pragma unroll
@@ -203,8 +219,13 @@ static int dispatch(const i4* a, const i4* w, const float* sa, const float* sw,
         SWZ(0,128,128,64,64,true,1);
         SWZ(1,128,128,32,64,true,1);
         SWZ(2,128,128,64,32,true,1);
+#ifdef R7_WIDE
+        SWZ(3,64,128,32,64,true,1);
+        SWZ(4,128,64,64,32,true,1);
+#else
         SWZ(3,128,256,64,64,true,1);
         SWZ(4,256,128,64,64,true,1);
+#endif
         SWZ(5,64,128,32,64,true,1);
         SWZ(6,128,64,64,32,true,1);
 #elif defined(R7_SWZ)

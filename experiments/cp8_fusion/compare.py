@@ -52,7 +52,7 @@ def compare(folder, first):
         assert all(all(rank[k]==ranks[0][k] for k in props) for rank in ranks)
         assert ranks[0]['flashmla_library_sha256']=='efa66de664164628b2b53b37d4aa084cf37b470f8a1b32599d414524783aa605'
         assert ranks[0]['indexer_score_sha256']=='96ba60b87aeb467d0ff7be73b9c525f4e5a93eb2a298fb4f5953c7e2dcd161e3'
-        assert not {'CP8_R7_SCREEN','CP8_R7_CPU','CP8_R7_KV'}.intersection(ranks[0]['r7_options'])
+        assert not {'CP8_R7_SCREEN','CP8_R7_CPU','CP8_R7_KV','CP8_R7_GEOMETRY'}.intersection(ranks[0]['r7_options'])
         assert all('stages' not in x for x in allrows)
         order=[x['warm'] for x in rows[0]]
         assert order==sorted(order,reverse=True) and order[0] and not order[-1], case
@@ -75,6 +75,20 @@ def compare(folder, first):
         extra['fallback_bands']=sum(n for h,n in paths.items() if h.startswith('dense_fallback'))
         extra['unequal_measured']=sum(not x['equal_to_first'] for x in allrows if not x['warm'])
         extra['state_checks_per_version']=16
+        if ranks[0]['r7_options'].get('CP8_R7_ROWS')=='1':
+            for rank in ranks:
+                items=rank['records']+rank['candidates'][candidate]
+                assert len({(x['real_rows'],x['row_source']) for x in items})==1
+                for x in items:
+                    assert max(x['capture_real'],x['capture_pad'])==x['max_abs']
+                    assert max(x['pair_real'],x['pair_pad'])==x['delta_to_first']
+            extra['real_rows']=sum(rank['records'][0]['real_rows'] for rank in ranks)
+            extra['pad_rows']=8*rows[0][0]['shape'][0]-extra['real_rows']
+            extra['row_sources']='+'.join(sorted({x['row_source'] for x in allrows}))
+            for kind in ('real','pad'):
+                extra['pair_'+kind]=max(x['pair_'+kind] for x in allrows)
+                for prefix,v in [('base',parent),('trial',candidate)]:
+                    extra[prefix+'_'+kind]=max(x['capture_'+kind] for x in allrows if x['variant']==v)
         extra['workspace_bytes']=max(x.get('r7_workspace_bytes',0) for x in allrows)
         for key,version in [('base',parent),('trial',candidate)]:
             sample=[x for x in allrows if x['variant']==version and not x['warm']]

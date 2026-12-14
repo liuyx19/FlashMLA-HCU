@@ -275,6 +275,28 @@ try:
      first=result.detach().clone()
     records[-1]['equal_to_first']=torch.equal(first,result)
     records[-1]['delta_to_first']=float((first.float()-result.float()).abs().max())
+    if os.getenv('CP8_R7_ROWS')=='1':
+     batch=state["batch"]
+     cache=getattr(state["backend"].forward_metadata,"sparse_prefill_cache",None)
+     actual=getattr(cache,"real_query_seq_lens",None)
+     extents=getattr(batch,"extend_seq_lens_cpu",None)
+     if actual is not None:
+      real=int(actual.sum())
+      source="cache"
+     elif extents is not None and len(extents)==1 and batch.forward_mode.is_context_parallel_extend():
+      real=(int(extents[0])+7-rank)//8
+      source="cp"
+     else:
+      real=len(result)
+      source="all"
+     if not 0<=real<=len(result):
+      real=len(result)
+      source="all"
+     records[-1].update(real_rows=real,row_source=source)
+     for key,diff in (("capture",delta),("pair",(first.float()-result.float()).abs())):
+      records[-1][key+"_real"]=float(diff[:real].max()) if real else 0.
+      records[-1][key+"_pad"]=float(diff[real:].max()) if real<len(result) else 0.
+     del diff,cache,actual,batch
     if slot==len(variants)-1: del first
    if i==0 or i==args.warmup+args.repeats-1:
     expected_state=chain_codec.load(case/'expected_state.pkl',repo,device='cpu',groups=groups)
