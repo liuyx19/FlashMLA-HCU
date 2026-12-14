@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import csv
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -40,7 +41,7 @@ def read(folders,partial):
     return data
 
 
-def validate(data,folders):
+def validate(data,folders,release=None):
     assert len(data)==64
     assert len(folders)==8 and all(len(list(f.glob("*--rank*.json")))==64 for f in folders)
     assert {r["layer"] for r in data}=={0,2,3,24}
@@ -56,6 +57,58 @@ def validate(data,folders):
                 assert hashes.setdefault(k,v)==v
         assert sorted(warmups)==[5]*7+[20],(f,warmups)
     print("libraries",hashes)
+    if not release:
+        return
+    lengths={4096,4099,8192,8193,16384,16385,32768,32769,65536,65539,130000,
+             131072,260000,262144,262147,524288}
+    assert {r['length'] for r in data}==lengths
+    parent='baseline' if release=='baseline' else 'r6final'
+    assert {r['parent'] for r in data}=={parent}
+    options={f'CP8_R7_{k}':'1' for k in ('STATE','ROWS','WIRE','META','REUSE','COMPACT',
+              'REPAIR','LAZY','TAILS','PAGES','PUBLISH','SPLIT_LDS','ARENA','SPLIT_CSA')}
+    options['CP8_R7_QUANT']='hip'
+    if release=='warm':
+        options['CP8_R7_KEEP_CACHE']='1'
+    assert json.loads(data[0]['r7_options'])==options
+    assert set(hashes)=={'split','split_csa','split_replay','rotcompact','tails',
+                         'select','pages','publish','quant'},hashes
+    for name,digest in hashes.items():
+        lib=Path('build')/f'libr7_{name}.so'
+        assert hashlib.sha256(lib.read_bytes()).hexdigest()==digest,lib
+    with Path('docs/results/cp8-r6-final.csv').open() as f:
+        expected_pack={(int(r['layer']),int(r['length'])):int(r['packed']) for r in csv.DictReader(f)}
+    assert len(expected_pack)==64
+    failures=Counter()
+    for folder in folders:
+        for path in folder.glob('*--rank*.json'):
+            record=json.loads(path.read_bytes())
+            case,layer=record['case'].split('/')
+            packed=expected_pack[int(layer[5:]),int(case.split('-')[1])]
+            for x in record['records']+record['candidates']['r7']:
+                assert x['packed']==(0 if x['variant']=='baseline' else packed),(path,x['variant'])
+                state=x.get('persistent_state')
+                if not state or state['passed']:
+                    continue
+                failures[x['variant'],record['case']]+=1
+                assert record['rank']==0 and record['case'] in {
+                    f'length-{n}-v6/layer2' for n in (4099,8193,16385)},(path,state)
+                assert state['failures'],path
+                for issue in state['failures']:
+                    assert issue['path']=="state['kv'][2][0]" and issue['reason']=='different-bytes',(path,issue)
+                    assert issue['dtype']=='torch.uint8' and issue['shape'][1]==74880,(path,issue)
+                    assert issue['spans'] and all(0<=s['first']<=s['last']<74880 for s in issue['spans']),(path,issue)
+    print('state failures by version/case',dict(failures))
+    for r in data:
+        layer,length=r['layer'],r['length']
+        h=Counter(json.loads(r['r7_paths']))
+        assert r['hits']==1 and r['changed_rank_iterations']==72, (layer,length,h)
+        packed=expected_pack[layer,length]
+        assert h['split_lds']==72*packed*(layer==0) and h['split_csa']==72*packed*(layer in (2,3)),(layer,length,h)
+        if layer==2:
+            bands={524288:4,262144:2,260000:2}.get(length,0)
+            assert h['compact']==h['publish_hip']==bands*72, (length,h)
+            assert h['reuse_score']==72*(length in (32768,65536,131072)),(length,h)
+    print('verified paired run',release)
 
 
 if __name__=="__main__":
@@ -64,15 +117,16 @@ if __name__=="__main__":
     ap.add_argument("--csv",type=Path)
     ap.add_argument("--partial",action="store_true")
     ap.add_argument("--full",action="store_true")
+    ap.add_argument("--release",choices=("r6final","baseline","warm"))
     ap.add_argument("--details",action="store_true")
     args=ap.parse_args()
     folders=[Path("../replay-results")/f"fusion-{j}" for j in args.jobs]
     rows=read(folders,args.partial)
     if not rows:
         sys.exit("No complete cases")
-    if args.full:
+    if args.full or args.release:
         assert not args.partial
-        validate(rows,folders)
+        validate(rows,folders,args.release)
     aggregate("all",rows)
     for layer in (0,2,3,24):
         aggregate(f"L{layer}",[r for r in rows if r["layer"]==layer])

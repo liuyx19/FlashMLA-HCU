@@ -202,3 +202,30 @@ python3 experiments/cp8_fusion/r7/isa.py build/libcp8_pack.so build/libr7_split.
 env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_CASES=length-131072-v6/layer2,length-65536-v6/layer2,length-32768-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:25:00 experiments/cp8_fusion/run.sbatch
 env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_CASES=length-131072-v6/layer2,length-65536-v6/layer2,length-32768-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:25:00 experiments/cp8_fusion/run.sbatch
 ```
+
+## M. 9fa09a0 组合验证
+
+- 1425204 完成 6 例 SWA 的 576 组比较，包含 13824 次同输入额外重复，未见打包、尺度、最大值或 LSE 不一致。1425035、1425039、1425087、1425160 日志各有 624 组重复检查。保留 1425153 的原库失败记录。
+- 9fa09a0 编译的最后两个库 split_csa、split_replay 的 SHA256 分别为 a918bf139176d69183ff0e05acf2d234c0ceebf6d8f13536367beefe5f14d26f、a1073f6f74e35999dbed73f6981072bb1529ac1fdb1e317a8a320e125bceae06。原始冻结 FlashMLA 库及运行包 Score 再次校验通过。
+- 正常 R6 对照 1425394，分片 0 至 7 的作业号 1425404,1425405,1425406,1425407,1425408,1425409,1425410,1425394。原始对照 1425401。保留分配器缓存的 R6 配对 1425415。当前三组使用同一源码和库，首例预热 20，其余 5，测量 9。
+
+```bash
+bash experiments/cp8_fusion/r7/final.sh r6final
+bash experiments/cp8_fusion/r7/final.sh baseline
+bash experiments/cp8_fusion/r7/final.sh warm
+```
+
+## N. 第一组 64 例和补充实验
+
+- [1425394](cp8-r7-final.csv) 完整 8 个分片、512 份逐卡文件。R6 682.275 → R7 598.466 ms，下降 12.28%，64/64 例、568/576 轮更快。墙钟 684.838 → 601.075 ms。L0、L2、L3、L24 降幅为 25.34%、5.90%、17.63%、6.82%。长 L2 接受 576 块，189 块同分修复共 297 行，整块回退为 0。
+- 有效行 852366、补齐 514，两侧对采集及配对的最大误差分别均为 0.05078125 和 2.78125。L0、L24 有效行对采集和配对完全一致。状态检查各 1024 次，R6 失败 5 次（4099、8193 各 2 次，16385 一次），R7 失败 4 次（4099、8193 各 2 次）。均为层 2、第 0 卡、第 0 页。校验额外检查差异位置，不替代原判定。
+- 2000 次每例内配对重采样的 2.5% 和 97.5% 分位为 12.132%、12.478%。逐一去掉 1 例的降幅范围为 12.034% 至 12.751%。
+- [1425477](cp8-r7-requant.csv) WoA 输出 8192 列另测重量化，7 个尺寸逐位一致，HIP 均慢于 R6 该处使用的 Triton，保留 R6。与 Lightop 量化替换的结论分别适用于不同入口。
+- [1425525](cp8-r7-bounds.csv) 48 组前缀长度和容量，4 组 8192 前缀加宽度的 1/16 容量触发保护，其余逐项通过集合比较。最长的 1024×262144 形状可由 9.274 到 9.134 ms，65536 列对原始选择的最大收益约 0.07 ms。这是单卡随机输入。原始基线配对分片号为 1425432,1425501,1425519,1425520,1425521,1425522,1425523,1425401。
+
+```bash
+python3 experiments/cp8_fusion/r7/results.py 1425404 1425405 1425406 1425407 1425408 1425409 1425410 1425394 --release r6final --csv docs/results/cp8-r7-final.csv
+python3 experiments/cp8_fusion/r7/stability.py docs/results/cp8-r7-final.csv
+env R7_TEST=quant CP8_R7_QUANT=hip sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env R7_TEST=bounds sbatch experiments/cp8_fusion/r7/smoke.sbatch
+```
