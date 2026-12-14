@@ -4,7 +4,9 @@
 #include "flashmla_hcu.h"
 #include "gfx93/prefill/sparse/phase1.cuh"
 
-#ifdef CP8_PACK_OUT
+#ifdef CP8_SAVE_ORDER
+extern "C" int cp8_csa_pack(int32_t* order, const int64_t* positions, const float* frequencies, float* scales,
+#elif defined(CP8_PACK_OUT)
 extern "C" int cp8_flash_pack(const int64_t* positions, const float* frequencies, float* scales,
 #else
 extern "C" int flashmla_hcu_sparse_prefill(
@@ -19,6 +21,9 @@ extern "C" int flashmla_hcu_sparse_prefill(
     }
 
     SparseAttnFwdParams args{};
+#ifdef CP8_SAVE_ORDER
+    args.saved_indices = order;
+#endif
 #ifdef CP8_PACK_OUT
     if (!positions || !frequencies || !scales) return int(hipErrorInvalidValue);
     args.positions = positions;

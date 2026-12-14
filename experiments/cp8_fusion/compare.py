@@ -43,6 +43,19 @@ def compare(folder, first):
                for a, z in zip(r['records'], row))
     allrows = [x for r, row in zip(ranks, rows) for x in r['records'] + row]
     extra = {}
+    if candidate.startswith('r5'):
+        for field in ('packed','topk_hits','pipe_tiles','score_hits','csa_pack'):
+            values = {x.get(field,0) for row in rows for x in row}
+            assert len(values)==1, (case,field)
+            extra[field]=values.pop()
+        assert all(r.get('order_sha256')==ranks[0].get('order_sha256') for r in ranks)
+        extra['csa_sha']=ranks[0].get('order_sha256',{}).get('csa')
+        if layer=='layer0' and extra['packed']:
+            assert all(x['equal_to_first'] for x in allrows), case
+        if extra['csa_pack']:
+            assert all(row[0]['warm'] and row[0]['iteration']==0 for row in rows)
+            assert layer in ('layer2','layer3') and extra['csa_pack']==1
+            assert all(x['packed']==0 for r in ranks for x in r['records'])
     if candidate.startswith('r4'):
         for field in ('packed','topk_hits','pipe_tiles'):
             values = {x.get(field,0) for row in rows for x in row}

@@ -118,7 +118,7 @@ tail=None
 source_flash_calls=0
 def count_source_flash(spec, values):
  global source_flash_calls
- if use_pack and cp8_r4.angular_input is not None and values["indices"].shape[-1]==128:
+ if use_pack and cp8_r4.angular_input is not None and values["indices"].shape[-1]==pack_width:
   result=cp8_r4.flash_to_woa(native_flash_invoke,spec,values,fusion.audit)
  else:
   result=native_flash_invoke(spec, values)
@@ -136,6 +136,8 @@ flash.setup()
 dg=control.plugin('DG-THREE',plan)
 import r14_attention_live_entry as scores
 scores.compute_score=dg.wrap_score(scores.compute_score)
+import cp8_r5
+scores.compute_score=cp8_r5.wrap(scores.compute_score,dg,plan['three'])
 outdir=args.result_root / args.output
 if rank == 0:
  outdir.mkdir(parents=True,exist_ok=False)
@@ -148,13 +150,16 @@ import cp8_r4
 import hashlib
 pack_library=Path(cp8_r4.__file__).resolve().parents[2]/'build/libcp8_pack.so'
 pack_sha=hashlib.sha256(pack_library.read_bytes()).hexdigest() if pack_library.exists() else None
-if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack'}:
+order_sha={name:hashlib.sha256(path.read_bytes()).hexdigest()
+           for name in ('csa','replay')
+           if (path:=pack_library.with_name(f'libcp8_{name}.so')).exists()}
+if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack','r5','r5csa'}:
  import cp8_tune
  cp8_tune.install()
 variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
 if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
  parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
-if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final') or not args.warmup):
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4') or not args.warmup):
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
@@ -169,8 +174,15 @@ try:
    i,slot=divmod(ordinal,len(variants))
    label=variants[(slot+i)%len(variants)]
    fusion.variant='r2paired' if label=='r2control' else label
-   use_pack=cp8_r4.begin(label,case_name)
-   if label in ('r4pipe','r4pack','r4','r4topk'):
+   round5=label in ('r5','r5csa')
+   cp8_r5.enabled=label=='r5'
+   cp8_r5.hits=0
+   use_pack=cp8_r4.begin('r4' if round5 else label,case_name)
+   pack_width=128
+   if round5 and case_name.endswith(('/layer2','/layer3')):
+    use_pack=True
+    pack_width=640
+   if cp8_r4.mode in ('r4pipe','r4pack','r4','r4topk'):
     fusion.variant='r3final'
    fusion.audit=i==0
    fusion.hits=0
@@ -218,8 +230,10 @@ try:
    records[-1].update(variant=label,hits=fusion.hits,q_hits=cp8_query.hits)
    records[-1].update(linears=fusion.small_hits,overlap=fusion.overlap_hits)
    records[-1]['pipe_tiles']=cp8_r4.tiles
+   records[-1]['score_hits']=cp8_r5.hits
    assert cp8_r4.prepared is None
    records[-1]['packed']=cp8_r4.pack_hits
+   records[-1]['csa_pack']=cp8_r4.pack_hits if pack_width==640 else 0
    records[-1]['topk_hits']=cp8_r4.topk_hits
    if len(variants)>1:
     if slot==0:
@@ -239,6 +253,7 @@ try:
       candidates={k:paired[k] for k in variants[1:]},
       flashmla_library_sha256=plan['flashmla_r20']['library_sha256'],
       pack_library_sha256=pack_sha,
+      order_sha256=order_sha,
       flashmla_source_revision=plan['flashmla_r20']['source_revision'],
       indexer_score_sha256=plan['three']['hash']['score.so'],
       chain_source=source_identity,chain_modules=model_modules),indent=2))

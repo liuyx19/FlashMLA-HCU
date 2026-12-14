@@ -2297,6 +2297,12 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     if constexpr (SORT_INDICES) {
         uint32_t* sHist = reinterpret_cast<uint32_t*>(kv_lds);
         int* sIdx = reinterpret_cast<int*>(sHist + 128);
+#ifdef CP8_REPLAY_ORDER
+        // The audit supplies a compact, validated prefix in the captured order.
+        for (int pos = tidx; pos < valid_count; pos += 256)
+            sIdx[pos] = gIndices[pos];
+        __syncthreads();
+#else
         if (tidx < 64) sHist[tidx] = 0u;
         __syncthreads();
 
@@ -2344,10 +2350,14 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
             if (b >= 0) {
                 uint32_t dst_pos = atomicAdd(&sHist[b], 1u);
                 sIdx[dst_pos] = local_idx[p];
+#ifdef CP8_SAVE_ORDER
+                if (params.saved_indices)
+                    params.saved_indices[s_q_idx * 640 + dst_pos] = local_idx[p];
+#endif
             }
         }
         __syncthreads();
-
+#endif
         issue_q_loads();
 
         const int phys_r_init = lane_idx >> 2;

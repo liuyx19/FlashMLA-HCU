@@ -85,12 +85,17 @@ def flash_to_woa(fn, spec, values, audit):
     global prepared, pack_hits
     from r14_attention_m80_native import pack
     assert prepared is None
-    ints, scales, mx, lse = packed(values,angular_input)
+    csa = values['indices'].size(-1)==640
+    order = torch.full_like(values['indices'],-1) if csa and audit else None
+    ints, scales, mx, lse = packed(values,angular_input,order,csa)
     # Only the view and dtype of the returned tensor reach the WoA hook.
     # Use an identity-checked handle and avoid allocating BF16 storage.
     handle = values["q"]
     if audit:
-        handle, maximum, normalizer = fn(spec,values)
+        if csa:
+            handle, maximum, normalizer = replay_csa(values,order)
+        else:
+            handle, maximum, normalizer = fn(spec,values)
         q, xs = torch.empty_like(ints), torch.empty_like(scales)
         pack(handle,q,xs,angular_input,4096,len(handle))
         diff = [int((a!=b).sum()) for a,b in
@@ -157,15 +162,38 @@ def check_index(fn, scores, lengths, offsets, selected, masked):
 
 
 @lru_cache(None)
-def library():
-    dll = ct.CDLL(str(Path(__file__).resolve().parents[2]/"build/libcp8_pack.so"))
-    call = dll.cp8_flash_pack
-    call.argtypes = [ct.c_void_p]*11 + [ct.c_int]*3 + [ct.c_float,ct.c_size_t]
+def library(kind='pack'):
+    dll = ct.CDLL(str(Path(__file__).resolve().parents[2]/f"build/libcp8_{kind}.so"))
+    symbol,n = {'pack':('cp8_flash_pack',11),'csa':('cp8_csa_pack',12),
+                'replay':('flashmla_hcu_sparse_prefill',8)}[kind]
+    call = getattr(dll,symbol)
+    call.argtypes = [ct.c_void_p]*n + [ct.c_int]*3 + [ct.c_float,ct.c_size_t]
     call.restype = ct.c_int
     return call
 
 
-def packed(values, angular):
+def replay_csa(values,order):
+    q,kv,ids = values['q'],values['kv'],values['indices']
+    valid = (ids>=0) & (ids<len(kv))
+    if values.get('topk_length') is not None:
+        valid &= torch.arange(640,device=q.device) < values['topk_length'].view(-1,1,1)
+    lens = valid.sum((1,2),dtype=torch.int32)
+    if not torch.equal(order.sort(-1).values, torch.where(valid,ids,-1).sort(-1).values):
+        raise ValueError('CSA index multiset changed')
+    if not torch.equal(order>=0,torch.arange(640,device=q.device)<lens.view(-1,1,1)):
+        raise ValueError('invalid CSA index prefix')
+    out = torch.empty_like(q)
+    mx = torch.empty(q.shape[:2],device=q.device,dtype=torch.float32)
+    lse = torch.empty_like(mx)
+    ts = [q,kv,order,values.get('attn_sink'),lens,out,mx,lse]
+    rc = library('replay')(*[t.data_ptr() if t is not None else None for t in ts],
+                           len(q),len(kv),640,values['sm_scale'],torch.cuda.current_stream().cuda_stream)
+    if rc:
+        raise RuntimeError(('cp8_replay',rc))
+    return out,mx,lse
+
+
+def packed(values, angular, order=None, csa=False):
     q,kv,ids = values['q'],values['kv'],values['indices']
     pos,table = angular
     assert pos.dtype == torch.int64 and pos.shape == (len(q),) and pos.is_contiguous()
@@ -175,7 +203,9 @@ def packed(values, angular):
     mx = torch.empty((len(q),64),device=q.device,dtype=torch.float32)
     lse = torch.empty_like(mx)
     ts = [pos,table,scales,q,kv,ids,values.get('attn_sink'),values.get('topk_length'),out,mx,lse]
-    rc = library()(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
+    if csa:
+        ts.insert(0,order)
+    rc = library('csa' if csa else 'pack')(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
                    ids.shape[-1],values['sm_scale'],torch.cuda.current_stream().cuda_stream)
     if rc:
         raise RuntimeError(('cp8_flash_pack',rc))

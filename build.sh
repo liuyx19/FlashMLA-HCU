@@ -6,7 +6,13 @@ aicc="${AICC:-/opt/dtk/bin/aicc}"
 hytlass="${HYTLASS_ROOT:-$root/third_party/hytlass}"
 out="${1:-$root/build/libflashmla_hcu.so}"
 extra=()
-if [[ ${CP8_PACK_OUT:-0} == 1 ]]; then
+if [[ ${CP8_ORDER:-} == replay ]]; then
+    out="${1:-$root/build/libcp8_replay.so}"
+    extra+=(-DCP8_REPLAY_ORDER)
+elif [[ ${CP8_ORDER:-} == save ]]; then
+    out="${1:-$root/build/libcp8_csa.so}"
+    extra+=(-DCP8_PACK_OUT -DCP8_SAVE_ORDER)
+elif [[ ${CP8_PACK_OUT:-0} == 1 ]]; then
     out="${1:-$root/build/libcp8_pack.so}"
     extra+=(-DCP8_PACK_OUT)
 fi
@@ -34,7 +40,9 @@ trap 'rm -f -- "$tmp"' EXIT
     -I"$root/api/include" -I"$root/kernels" -I"$hytlass/include" \
     -I"$root/third_party/kerutils/include" "$root/api/launch.cu" -o "$tmp"
 
-if [[ ${CP8_PACK_OUT:-0} == 1 ]]; then
+if [[ ${CP8_ORDER:-} == save ]]; then
+    nm -D --defined-only "$tmp" | awk '$3 == "cp8_csa_pack" { found=1 } END {exit !found}'
+elif [[ ${CP8_PACK_OUT:-0} == 1 ]]; then
     nm -D --defined-only "$tmp" | awk '$3 == "cp8_flash_pack" { found=1 } END {exit !found}'
 elif ! nm -D --defined-only "$tmp" | awk '
     $3 == "flashmla_hcu_sparse_prefill" { public_api=1 }
