@@ -4,3 +4,7 @@ __pycache__/
 *.py[cod]
 *.so
 *.co
+/docs/results/cp8-r*.csv
+/docs/results/cp8-r*.md
+/profiling/
+/s4b-attention-8rank/results/

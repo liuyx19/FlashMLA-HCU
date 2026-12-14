@@ -73,6 +73,12 @@ def use_bucket(layer, rows, positions, batch):
         _, rank = identity(batch)
         if rank == 0:
             print('SCNET_M80_ROUTED', rid, int(enabled), flush=True)
+    import cp8_fusion
+    if (cp8_fusion.enabled(shape) and enabled and not audit and (layer.layer_id <= 20 or shape <= 16)
+            and rows.shape[1:] == (64, 512) and rows.is_contiguous()
+            and positions.shape == (shape,) and positions.is_contiguous()
+            and positions.dtype == torch.int64 and eligible(batch, rows)):
+        return True, ('cp8', fit)
     return (enabled and fit), audit
 
 
@@ -84,6 +90,10 @@ def project(layer, inputs, positions, batch, audit):
     if evidence.folder:evidence.hit("woa",layer.layer_id,len(inputs))
     angular = positions, torch.view_as_real(layer.freqs_cis)
     weight = layer.wo_a
+    if isinstance(audit, tuple) and audit[0] == 'cp8':
+        import cp8_fusion
+        with replay.projection_mode(layer):
+            return cp8_fusion.output(inputs, weight, angular, audit[1], padded_projection, replay)
     with replay.projection_mode(layer):
         encoded = padded_projection()(inputs, weight.weight, weight.weight_scale, 8, 1024,
                                       angular=angular, bucket=(inputs.shape[0]+511)//512*512)[:inputs.shape[0]]

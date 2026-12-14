@@ -164,6 +164,14 @@ struct GetDecodeSchedMetaParams {
 };
 
 struct SparseAttnFwdParams {
+#ifdef CP8_PACK_OUT
+    const int64_t* positions;
+    const float* frequencies;
+    float* woa_scales;
+#ifdef CP8_SAVE_ORDER
+    int32_t* saved_indices;
+#endif
+#endif
     int s_q, s_kv, h_q, h_kv, d_qk, d_v, topk;
     float sm_scale, sm_scale_div_log2;
 

@@ -110,10 +110,19 @@ import subchain_runtime as control
 plan=control.spec();flash=control.plugin('FLASHMLA-R20',plan)
 flash.library(dict(plan['flashmla_r20'],allow_library_load=True,library_ack=None),torch.device('cuda',torch.cuda.current_device()))
 native_flash_invoke=flash.invoke
+import cp8_attention
+variant=os.getenv('CP8_VARIANT','baseline')
+if variant not in ('baseline','r5'):
+ parser.error('CP8_VARIANT must be baseline or r5')
+cp8_attention.enabled=variant=='r5'
 source_flash_calls=0
 def count_source_flash(spec, values):
  global source_flash_calls
- result=native_flash_invoke(spec, values)
+ if (cp8_attention.enabled and cp8_attention.angular_input is not None
+     and values["indices"].shape[-1]==pack_width):
+  result=cp8_attention.flash_to_woa(native_flash_invoke,spec,values)
+ else:
+  result=native_flash_invoke(spec, values)
  source_flash_calls+=1
  return result
 flash.invoke=count_source_flash
@@ -121,6 +130,10 @@ flash.setup()
 dg=control.plugin('DG-THREE',plan)
 import r14_attention_live_entry as scores
 scores.compute_score=dg.wrap_score(scores.compute_score)
+if cp8_attention.enabled:
+ import cp8_score,cp8_query
+ cp8_query.install()
+ scores.compute_score=cp8_score.wrap(scores.compute_score,dg,plan['three'])
 outdir=args.result_root / args.output
 if rank == 0:
  outdir.mkdir(parents=True,exist_ok=False)
@@ -129,8 +142,10 @@ records=[]
 from compare_state import compare
 try:
  for case_name in case_names:
+  pack_width={'layer0':128,'layer2':640,'layer3':640}.get(case_name.split('/')[-1])
   case=repo/'cases'/case_name/('rank%d'%rank);records=[];host_cache={}
   for i in range(args.warmup+args.repeats):
+   cp8_attention.begin(i==0)
    print('LOADING',case_name,rank,i,'current_device',torch.cuda.current_device(),flush=True)
    import sglang.srt.models.deepseek_v4 as model
    for name in ['_FREQS_CIS_TO_COS_SIN','_fused_qnorm_rope_cos_sin_cache']:
@@ -157,6 +172,8 @@ try:
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
    records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
+   cp8_attention.require_consumed()
+   records[-1]['variant']=variant
    if i==0 or i==args.warmup+args.repeats-1:
     expected_state=chain_codec.load(case/'expected_state.pkl',repo,device='cpu',groups=groups)
     actual_state=chain_codec.functional_state(state['layer'],state['backend'].token_to_kv_pool,state['backend'])

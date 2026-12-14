@@ -2297,6 +2297,12 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     if constexpr (SORT_INDICES) {
         uint32_t* sHist = reinterpret_cast<uint32_t*>(kv_lds);
         int* sIdx = reinterpret_cast<int*>(sHist + 128);
+#ifdef CP8_REPLAY_ORDER
+        // The audit supplies a compact, validated prefix in the captured order.
+        for (int pos = tidx; pos < valid_count; pos += 256)
+            sIdx[pos] = gIndices[pos];
+        __syncthreads();
+#else
         if (tidx < 64) sHist[tidx] = 0u;
         __syncthreads();
 
@@ -2344,10 +2350,14 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
             if (b >= 0) {
                 uint32_t dst_pos = atomicAdd(&sHist[b], 1u);
                 sIdx[dst_pos] = local_idx[p];
+#ifdef CP8_SAVE_ORDER
+                if (params.saved_indices)
+                    params.saved_indices[s_q_idx * 640 + dst_pos] = local_idx[p];
+#endif
             }
         }
         __syncthreads();
-
+#endif
         issue_q_loads();
 
         const int phys_r_init = lane_idx >> 2;
@@ -2857,6 +2867,9 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
 
     // Use address_space(3) + immediate +128B offsets for j=2,3!
     const int tile_base_u32 = __builtin_amdgcn_readfirstlane(smem_base_u32 + (warp_idx << 12));
+#ifdef CP8_PACK_OUT
+    #include "cp8_epilogue.cuh"
+#else
     const int wr_row_u32 = tile_base_u32 + (t_epi << 8);
     const int swiz_t = (t_epi & 7) << 2;
     const int rd_r0 = lane_idx >> 4;
@@ -2897,6 +2910,7 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     };
     store_mi.template operator()<0>(own_row_base);
     store_mi.template operator()<1>(peer_row_base);
+#endif
 }
 
 template<bool HAVE_TOPK_LENGTH, bool USE_ATTN_SINK, bool SORT_INDICES>
