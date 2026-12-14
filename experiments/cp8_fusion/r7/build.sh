@@ -17,6 +17,8 @@ for spec in "$@"; do
         rotpair) flags=(-DR7_ROTATE=1 -DR7_HEAD_PAIR=1) ;;
         rotcompact) flags=(-DR7_ROTATE=1 -DR7_COMPACT=1) ;;
         proj) src="$dir/proj.hip" ;;
+        swz) src="$dir/proj.hip"; flags=(-DR7_SWZ=1) ;;
+        direct) src="$dir/proj.hip"; flags=(-DR7_DIRECT=1) ;;
         select) src="$dir/select.hip" ;;
         *) echo "unknown build $spec" >&2; exit 2 ;;
     esac

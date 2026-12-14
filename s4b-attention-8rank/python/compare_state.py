@@ -1,4 +1,5 @@
 """Compare the tensor state consumed by subsequent attention invocations."""
+import os
 import torch
 from chain_codec_v8 import fields
 
@@ -27,8 +28,18 @@ def compare(actual,expected):
    failures.append(dict(path=path,reason='shape-or-dtype',actual=str((x.shape,x.dtype)),expected=str((y.shape,y.dtype))));continue
   xb=x.detach().contiguous().reshape(-1).view(torch.uint8);yb=y.detach().contiguous().reshape(-1).view(torch.uint8)
   total_bytes+=xb.numel();bad=0
+  spans=[]
   for start in range(0,xb.numel(),4*1024**2):
    xx=xb[start:start+4*1024**2].cpu();yy=yb[start:start+4*1024**2].cpu()
-   bad+=int(torch.count_nonzero(xx!=yy))
-  if bad:failures.append(dict(path=path,reason='different-bytes',different_bytes=bad,total_bytes=xb.numel()))
+   mismatch=xx!=yy
+   count=int(torch.count_nonzero(mismatch))
+   bad+=count
+   if count and os.getenv("CP8_R7_STATE"):
+    where=mismatch.nonzero().flatten()
+    spans.append(dict(first=int(where[0])+start,last=int(where[-1])+start,count=count,
+                      runs=1+int(torch.count_nonzero(where[1:]!=where[:-1]+1))))
+  if bad:
+   failure=dict(path=path,reason='different-bytes',different_bytes=bad,total_bytes=xb.numel())
+   if spans:failure.update(spans=spans,dtype=str(x.dtype),shape=list(x.shape))
+   failures.append(failure)
  return dict(passed=not failures,tensors=len(a),bytes=total_bytes,failures=failures)

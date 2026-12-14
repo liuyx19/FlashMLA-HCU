@@ -35,7 +35,9 @@ def launch_wire(pool,state,query_indices,owner_buffer,staging,page,original):
     assert durable_slots.numel() == state.extent and staging.shape[1] == stride
     identity = (positions.data_ptr(), original.data_ptr(), durable_slots.data_ptr(),history,packet_pages)
     cached = getattr(state.batch,'_m139_paged_meta',None)
-    if cached is None or cached[0] != identity:
+    import cp8_wire
+    prepared = cp8_wire.prepare(positions,original,rank,state.owner,state.extent,history,page)
+    if prepared is None and (cached is None or cached[0] != identity):
         logical = torch.arange(state.extent,device=local.device,dtype=torch.int32)
         current_wire = (logical%8)*packet_pages*page + logical//8
         local_write = torch.arange(rows,device=local.device,dtype=torch.int32)
@@ -43,11 +45,14 @@ def launch_wire(pool,state,query_indices,owner_buffer,staging,page,original):
         cached = (identity,current_wire,local_write,halo_write,positions[rank::8].contiguous(),
                   original,positions,durable_slots)
         state.batch._m139_paged_meta = cached
-    _,current_wire,local_write,halo_write,local_positions,*_ = cached
     history_ids = original[:history].contiguous()
-    halo_read = halo_write+state.owner*packet_pages*page
-    wire_ids = torch.cat((halo_read,current_wire)).to(original.dtype)
-    wire_ids.masked_fill_(original < 0,-1)
+    if prepared is not None:
+        current_wire,local_write,halo_write,local_positions,wire_ids=prepared
+    else:
+        _,current_wire,local_write,halo_write,local_positions,*_ = cached
+        halo_read = halo_write+state.owner*packet_pages*page
+        wire_ids = torch.cat((halo_read,current_wire)).to(original.dtype)
+        wire_ids.masked_fill_(original < 0,-1)
     with cp.use_symmetric_memory(cards,disabled=not cp.is_allocation_symmetric()):
         send = torch.empty((packet_pages,stride),device=local.device,dtype=torch.uint8)
         gathered = torch.empty((8*packet_pages,stride),device=local.device,dtype=torch.uint8)

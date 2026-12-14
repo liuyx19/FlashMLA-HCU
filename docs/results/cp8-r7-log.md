@@ -59,3 +59,22 @@ bash experiments/cp8_fusion/r7/build.sh select
 env R7_HIP_SELECT=1 R7_TEST=compact R7_COMPACT=rotcompact CP8_R7_LIBS=rot,rotpair sbatch experiments/cp8_fusion/r7/smoke.sbatch
 env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-131072-v6/layer2 CP8_FIRST_WARM=12 WARM=4 REPS=9 sbatch --time=00:15:00 experiments/cp8_fusion/run.sbatch
 ```
+
+## E. 三版投影与跨算例开销
+
+- [八卡筛选](cp8-r7-screen.csv) 记录 1423992 和 1424018，若交错日志不能还原完整八卡则 valid=0，不能选用。单卡 1424244、1424276、1424299 在相同随机输入上交替测量，覆盖 WqB 和 WoA、2049、3828、4096 行，共 [282 组](cp8-r7-proj.csv) 全部与 Triton 逐位一致。
+- 第一版到第二版换用多种 LDS 映射和 CTA 遍历顺序。第三版用 buffer_load_dwordx4 直写 LDS，省去中间寄存器。4096 行 WqB 最快分别为 2.262、1.612、2.143 ms，Triton 约 1.26 ms。4096 行 WoA 最快分别为 1.969、1.195、1.055 ms，Triton 约 0.736 ms。专用投影保留实验用途。[ISA](cp8-r7-isa.csv) 由修复后的脚本重新生成，所有输入文件提取前后哈希不变。
+- 1424129 的 cProfile 提示大输入 torch.empty 和 empty_like 耗时明显。1424346 尝试每例保留 Q、FlashMLA 与 WoA 的临时存储，在下一轮各分配点以相同形状和类型重新写入。第二次同名申请回退分配，按例释放，记录持有的字节数。保留每轮重载、同步、回放、清缓存等原协议。在正常服务中分配器会自然复用内存，需分开评价。
+- SWA 索引融合将 8 路轮转位置、当前写入位置、历史页及无效索引合并为一个 Triton 内核。1424318 单卡 30 项检查通过，包含重复调用及修改后的输入。1424354 独立配对。未改变载荷、广播和 KV 写回顺序。
+
+```bash
+bash experiments/cp8_fusion/r7/build.sh proj swz direct
+env R7_TEST=proj sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env R7_TEST=proj R7_PROJ_LIB=swz sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env R7_TEST=proj R7_PROJ_LIB=direct sbatch experiments/cp8_fusion/r7/smoke.sbatch
+python3 experiments/cp8_fusion/r7/screen.py --projection build/cp8-1424244.log build/cp8-1424276.log build/cp8-1424299.log --csv docs/results/cp8-r7-proj.csv
+python3 experiments/cp8_fusion/r7/isa.py ../replay-bundle/repo/runtime/standalone/dg-three/score.so build/libr7_linear.so build/libr7_static.so build/libr7_pair.so build/libr7_proj.so build/libr7_swz.so build/libr7_direct.so build/libr7_rot.so build/libr7_rotpair.so build/libr7_rotcompact.so
+env R7_TEST=wire sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_REUSE=1 CP8_R7_STATE=1 CP8_CASES=length-32768-v6/layer0,length-131072-v6/layer3,length-524288-v6/layer2,length-4096-v6/layer0,length-32769-v6/layer24,length-4099-v6/layer2,length-8193-v6/layer2,length-16385-v6/layer2,length-4099-v6/layer3,length-65536-v6/layer2 CP8_FIRST_WARM=15 WARM=4 REPS=7 sbatch --time=00:26:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_WIRE=1 CP8_CASES=length-32768-v6/layer0,length-131072-v6/layer3,length-4096-v6/layer0,length-4099-v6/layer3,length-32769-v6/layer0,length-65536-v6/layer2 CP8_FIRST_WARM=16 WARM=5 REPS=9 sbatch --time=00:18:00 experiments/cp8_fusion/run.sbatch
+```

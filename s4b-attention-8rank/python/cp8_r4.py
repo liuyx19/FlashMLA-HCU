@@ -198,10 +198,11 @@ def packed(values, angular, order=None, csa=False):
     pos,table = angular
     assert pos.dtype == torch.int64 and pos.shape == (len(q),) and pos.is_contiguous()
     assert table.is_contiguous() and table.shape[1:] == (32,2) and table.dtype==torch.float32
-    out = torch.empty((len(q),8,4096),device=q.device,dtype=torch.int8)
-    scales = torch.empty((len(q),8,1),device=q.device,dtype=torch.float32)
-    mx = torch.empty((len(q),64),device=q.device,dtype=torch.float32)
-    lse = torch.empty_like(mx)
+    import cp8_r7
+    out = cp8_r7.empty("pack",(len(q),8,4096),q.device,torch.int8)
+    scales = cp8_r7.empty("packscale",(len(q),8,1),q.device,torch.float32)
+    mx = cp8_r7.empty("maximum",q.shape[:2],q.device,torch.float32)
+    lse = cp8_r7.empty("lse",q.shape[:2],q.device,torch.float32)
     ts = [pos,table,scales,q,kv,ids,values.get('attn_sink'),values.get('topk_length'),out,mx,lse]
     if csa:
         ts.insert(0,order)

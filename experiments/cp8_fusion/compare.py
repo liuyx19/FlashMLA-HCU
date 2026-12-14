@@ -43,6 +43,38 @@ def compare(folder, first):
                for a, z in zip(r['records'], row))
     allrows = [x for r, row in zip(ranks, rows) for x in r['records'] + row]
     extra = {}
+    if candidate == 'r7':
+        from collections import Counter
+        assert parent in ('baseline','r6final')
+        assert not list(folder.glob('*.prof')), folder
+        props=('flashmla_library_sha256','indexer_score_sha256','order_sha256',
+               'r7_options','r7_libraries','pack_library_sha256')
+        assert all(all(rank[k]==ranks[0][k] for k in props) for rank in ranks)
+        assert ranks[0]['flashmla_library_sha256']=='efa66de664164628b2b53b37d4aa084cf37b470f8a1b32599d414524783aa605'
+        assert ranks[0]['indexer_score_sha256']=='96ba60b87aeb467d0ff7be73b9c525f4e5a93eb2a298fb4f5953c7e2dcd161e3'
+        assert not {'CP8_R7_SCREEN','CP8_R7_CPU'}.intersection(ranks[0]['r7_options'])
+        assert all('stages' not in x for x in allrows)
+        order=[x['warm'] for x in rows[0]]
+        assert order==sorted(order,reverse=True) and order[0] and not order[-1], case
+        for rank in ranks:
+            for records in (rank['records'],rank['candidates'][candidate]):
+                assert len(records)==len(order)
+                for i,x in enumerate(records):
+                    assert x['warm']==order[i] and x['iteration']==i
+                    assert ('persistent_state' in x)==(i in (0,len(records)-1))
+                    assert x['gpu_event_ms']>0 and x['wall_ms']>0
+                    assert x['shape']==rows[0][0]['shape']
+                    if x['variant']==parent:
+                        assert not x['r7_hits']
+        paths=Counter(h for row in rows for x in row if not x['warm'] for h in x['r7_hits'])
+        extra['r7_paths']=json.dumps(paths,sort_keys=True,separators=(',',':'))
+        extra['r7_options']=json.dumps(ranks[0]['r7_options'],sort_keys=True,separators=(',',':'))
+        extra['r7_libs']=json.dumps(ranks[0]['r7_libraries'],sort_keys=True,separators=(',',':'))
+        extra['changed_rank_iterations']=sum(any(not h.startswith('dense_fallback') for h in x['r7_hits'])
+                                            for row in rows for x in row if not x['warm'])
+        extra['fallback_bands']=sum(n for h,n in paths.items() if h.startswith('dense_fallback'))
+        extra['unequal_measured']=sum(not x['equal_to_first'] for x in allrows if not x['warm'])
+        extra['ordered_state_checks']=16
     if candidate in ('r6','r6final'):
         assert parent == 'r5'
         paths = {tuple(x['r6_hits']) for row in rows for x in row}
@@ -129,9 +161,6 @@ def main():
               'unequal',sum(r['unequal_pairs'] for r in sub),
               'state',sum(r['base_state_fail'] for r in sub),sum(r['optimized_state_fail'] for r in sub))
     if args.csv:
-        if data and data[0]['candidate']=='r7':
-            for folder in args.folders:
-                assert not list(folder.glob('*.prof')), 'diagnostic profile in timing input'
         args.csv.parent.mkdir(parents=True,exist_ok=True)
         with args.csv.open('w',newline='') as f:
             writer = csv.DictWriter(f,fieldnames=data[0].keys(),lineterminator='\n')

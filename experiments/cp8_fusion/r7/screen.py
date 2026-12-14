@@ -30,17 +30,31 @@ def results(paths):
                        saved_pct=round(100*(1-median(trial)/median(baseline)),3))
 
 
+def projection(paths):
+    for path in paths:
+        for line in path.read_text().splitlines():
+            if line.startswith("MMPAIR "):
+                _,m,op,lib,cfg,diff,nonrot,b,c,pct=line.split()
+                yield dict(job=path.stem,rows=int(m),projection=op,library=lib,config=int(cfg),
+                           different=int(diff),outside_tail64=int(nonrot),base_ms=float(b),
+                           trial_ms=float(c),saved_pct=float(pct))
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("paths",nargs="+",type=Path)
     parser.add_argument("--csv",type=Path)
+    parser.add_argument("--projection",action="store_true")
     opts=parser.parse_args()
-    rows=list(results(opts.paths))
+    rows=list((projection if opts.projection else results)(opts.paths))
     if opts.csv:
         with opts.csv.open("w",newline="") as out:
             writer=csv.DictWriter(out,rows[0].keys(),lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
+    if opts.projection:
+        print(len(rows),"configurations,",sum(r["different"] for r in rows),"different elements")
+        raise SystemExit()
     for r in rows:
         print(r["job"],r["rows"],r["shape"],r["candidate"],r["different"],r["valid"],
               r["base_ms"],r["trial_ms"],r["saved_pct"])

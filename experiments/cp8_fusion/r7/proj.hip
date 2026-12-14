@@ -6,7 +6,16 @@
 using i2 = int __attribute__((ext_vector_type(2)));
 using i4 = int __attribute__((ext_vector_type(4)));
 
-template<int BM, int BN, int WM, int WN, bool QB, bool Double>
+#ifdef R7_DIRECT
+using desc = unsigned __attribute__((ext_vector_type(4)));
+static __device__ __forceinline__ desc resource(const i4* base) {
+    uintptr_t p=reinterpret_cast<uintptr_t>(base);
+    return desc{unsigned(__builtin_amdgcn_readfirstlane(unsigned(p))),
+                unsigned(__builtin_amdgcn_readfirstlane(unsigned(p>>32))),0x80000000u,0x20000u};
+}
+#endif
+
+template<int BM, int BN, int WM, int WN, bool QB, bool Double, int Layout>
 struct Tile {
     static constexpr int G = QB ? 1 : 8;
     static constexpr int K = QB ? 1280 : 4096;
@@ -20,7 +29,42 @@ struct Tile {
     struct Cache { i4 panel[Double ? 2 : 1][Rows*4]; };
     struct Loads { i4 v[Count]; };
 
+#ifdef R7_DIRECT
+    static __device__ __forceinline__ void issue(i4* ptr,desc a,desc b,int m0,int n0,
+                                                  int m,int column) {
+        static_assert(Double && BM*4%NT==0 && BN*4%NT==0);
+        const int lane=threadIdx.x&63;
+        const int wave=__builtin_amdgcn_readfirstlane(threadIdx.x/64);
+        #pragma unroll
+        for (int i=0;i<Count;++i) {
+            int id=i*NT+wave*64+lane;
+            int row=id/4;
+            int chunk=(lane&3)^(row&2);
+            int v;
+            desc rs;
+            if (i*NT<BM*4) {
+                rs=a;
+                v=(m0+row<m ? ((m0+row)*G+(QB ? 0 : n0/1024))*K+16*chunk : -1);
+            } else {
+                rs=b;
+                v=(n0+row-BM)*K+16*chunk;
+            }
+            int off=__builtin_amdgcn_readfirstlane(int(reinterpret_cast<uintptr_t>(ptr+i*NT+wave*64)));
+            asm volatile("s_mov_b32 m0, %1\n\tbuffer_load_dwordx4 %0, %2, %3 offen lds"
+                         :: "v"(v),"s"(off),"s"(rs),"s"(column) : "memory");
+        }
+    }
+    static __device__ __forceinline__ void wait() {
+        __builtin_amdgcn_sched_barrier(0);
+        asm volatile("s_waitcnt vmcnt(0) lgkmcnt(0)\n\ts_barrier" ::: "memory");
+        __builtin_amdgcn_sched_barrier(0);
+    }
+#endif
+
     static __device__ __forceinline__ int swizzle(int r, int j) {
+        if constexpr (Layout==1) return r*4 + (j^(r&2));
+        if constexpr (Layout==2) return (r>>3)*32 + j*8 + (r&7);
+        if constexpr (Layout==3) return r*4 + (j^((r>>1)&3));
         return r*4 + (j ^ ((r>>2)&3));
     }
     static __device__ __forceinline__ Loads fetch(const i4* a, const i4* w,
@@ -44,27 +88,47 @@ struct Tile {
     }
 };
 
-template<int BM, int BN, int WM, int WN, bool QB, bool Double>
+template<int BM, int BN, int WM, int WN, bool QB, bool Double, int Layout=0>
 __global__ __launch_bounds__(64*(BM/WM)*(BN/WN))
 void projection(const i4* __restrict__ a, const i4* __restrict__ w,
                            const float* __restrict__ sa, const float* __restrict__ sw,
                            hip_bfloat16* __restrict__ out, const int64_t* pos,
-                           const float* freq, int m) {
-    using T = Tile<BM,BN,WM,WN,QB,Double>;
+                           const float* freq, int m, int schedule) {
+    using T = Tile<BM,BN,WM,WN,QB,Double,Layout>;
     constexpr int RM = T::RM, RN = T::RN;
     int wave = threadIdx.x/64, lane = threadIdx.x%64;
     int m0 = blockIdx.x*BM, n0 = blockIdx.y*BN;
+    if (schedule) {
+        const int pid=blockIdx.x+blockIdx.y*gridDim.x;
+        const int cols=T::N/BN;
+        const int group=schedule==1 ? 1 : 4;
+        const int first=pid/(group*cols)*group;
+        const int count=min(group,int(gridDim.x)-first);
+        m0=(first+(pid-first*cols)%count)*BM;
+        n0=(pid-first*cols)/count*BN;
+    }
     int mr = (wave/(BN/WN))*WM, nr = (wave%(BN/WN))*WN;
-    __shared__ typename T::Cache sm;
+    __shared__ __align__(1024) typename T::Cache sm;
     i4 acc[RM][RN] = {};
+#ifdef R7_DIRECT
+    const desc ar=resource(a), br=resource(w);
+    T::issue(sm.panel[0],ar,br,m0,n0,m,0);
+    T::wait();
+#else
     T::put(sm.panel[0],T::fetch(a,w,m0,n0,m,0));
     __syncthreads();
+#endif
     #pragma unroll 2
     for (int kk=0; kk<T::K/64; ++kk) {
         int stage = Double ? kk&1 : 0;
         const i4* buf = sm.panel[stage];
+#ifdef R7_DIRECT
+        if (kk+1<T::K/64)
+            T::issue(sm.panel[stage^1],ar,br,m0,n0,m,(kk+1)*64);
+#else
         typename T::Loads next;
         if (kk+1<T::K/64) next=T::fetch(a,w,m0,n0,m,4*(kk+1));
+#endif
         i4 lhs[RM], rhs[RN];
         #pragma unroll
         for (int i=0;i<RM;++i)
@@ -84,12 +148,18 @@ void projection(const i4* __restrict__ a, const i4* __restrict__ w,
                         : "+v"(acc[i][j]) : "v"(y),"v"(x));
                 }
             }
+#ifndef R7_DIRECT
             if (h==0 && kk+1<T::K/64) {
                 if constexpr (!Double) __syncthreads();
                 T::put(sm.panel[Double ? stage^1 : 0],next);
             }
+#endif
         }
+#ifdef R7_DIRECT
+        if (kk+1<T::K/64) T::wait();
+#else
         if (kk+1<T::K/64) __syncthreads();
+#endif
     }
     #pragma unroll
     for (int i=0;i<RM;++i) {
@@ -124,18 +194,38 @@ static int dispatch(const i4* a, const i4* w, const float* sa, const float* sw,
                     hip_bfloat16* out, const int64_t* pos, const float* freq,
                     int m, int config, hipStream_t stream) {
     constexpr int n=QB?32768:8192;
-    #define TILE(I,M,N,X,Y,D) case I: \
-        projection<M,N,X,Y,QB,D><<<dim3((m+M-1)/M,n/N),64*(M/X)*(N/Y),0,stream>>>( \
-            a,w,sa,sw,out,pos,freq,m); break
-    switch (config) {
+    #define SWZ(I,M,N,X,Y,D,L) case I: \
+        projection<M,N,X,Y,QB,D,L><<<dim3((m+M-1)/M,n/N),64*(M/X)*(N/Y),0,stream>>>( \
+            a,w,sa,sw,out,pos,freq,m,config/10); break
+    #define TILE(I,M,N,X,Y,D) SWZ(I,M,N,X,Y,D,0)
+    switch (config%10) {
+#ifdef R7_DIRECT
+        SWZ(0,128,128,64,64,true,1);
+        SWZ(1,128,128,32,64,true,1);
+        SWZ(2,128,128,64,32,true,1);
+        SWZ(3,128,256,64,64,true,1);
+        SWZ(4,256,128,64,64,true,1);
+        SWZ(5,64,128,32,64,true,1);
+        SWZ(6,128,64,64,32,true,1);
+#elif defined(R7_SWZ)
+        SWZ(0,128,128,64,64,true,1);
+        SWZ(1,128,128,64,64,false,1);
+        SWZ(2,128,128,32,64,false,1);
+        SWZ(3,128,128,64,64,false,2);
+        SWZ(4,128,128,64,64,false,3);
+        SWZ(5,64,128,32,64,true,1);
+        SWZ(6,128,64,64,32,true,1);
+#else
         TILE(0,128,128,64,64,true);
         TILE(1,128,128,64,64,false);
         TILE(2,128,128,32,64,true);
         TILE(3,128,256,64,64,true);
         TILE(4,256,128,64,64,true);
+#endif
         default: return -1;
     }
     #undef TILE
+    #undef SWZ
     return hipGetLastError();
 }
 

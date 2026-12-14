@@ -11,5 +11,7 @@ source ../../../experiments/flashmla8rank_baseline/native_env.sh
 case "${R7_TEST:-smoke}" in
     smoke) python -u experiments/cp8_fusion/r7/smoke.py ;;
     compact) python -u experiments/cp8_fusion/r7/test_compact.py ;;
+    proj) python -u experiments/cp8_fusion/r7/bench_proj.py ;;
+    wire) python -u experiments/cp8_fusion/r7/test_wire.py ;;
     *) exit 2 ;;
 esac

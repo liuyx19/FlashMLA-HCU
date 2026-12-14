@@ -251,6 +251,7 @@ try:
    records[-1]['score_hits']=cp8_r5.hits
    records[-1]['r6_hits']=cp8_r6.hits
    records[-1]['r7_hits']=cp8_r7.hits
+   records[-1]['r7_workspace_bytes']=sum(x.numel()*x.element_size() for x in cp8_r7.workspace.values())
    records[-1]['r6_tuned']=(cp8_r6.tuned or cp8_r6.final) and cp8_r6.enabled
    assert cp8_r4.prepared is None
    records[-1]['packed']=cp8_r4.pack_hits
@@ -269,6 +270,7 @@ try:
     del expected_state,actual_state
    print('RESULT',case_name,rank,records[-1],flush=True)
    del state,result,reference,delta;gc.collect();torch.cuda.empty_cache()
+  cp8_r7.workspace.clear()
   result_file=outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)
   result_file.write_text(json.dumps(dict(rank=rank,case=case_name,records=paired[variants[0]],
       candidates={k:paired[k] for k in variants[1:]},

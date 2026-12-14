@@ -16,12 +16,31 @@ enabled = False
 seen = set()
 screen = options.get("CP8_R7_SCREEN", "").split(",")
 build = Path(__file__).resolve().parents[2] / "build"
+workspace = {}
+used = set()
+reuse = False
 
 
 def begin(label):
-    global enabled, hits
+    global enabled, hits, reuse
     enabled = label == "r7"
     hits = []
+    reuse = enabled and options.get("CP8_R7_REUSE") == "1"
+    used.clear()
+
+
+def empty(tag, shape, device, dtype):
+    """Only for fully overwritten internal tensors in the serialized replay."""
+    if not reuse or tag in used:
+        return torch.empty(shape,device=device,dtype=dtype)
+    used.add(tag)
+    out=workspace.get(tag)
+    if out is None or out.shape!=shape or out.device!=device or out.dtype!=dtype:
+        out=torch.empty(shape,device=device,dtype=dtype)
+        workspace[tag]=out
+    else:
+        hits.append("reuse_"+tag)
+    return out
 
 
 @lru_cache(None)

@@ -49,7 +49,8 @@ def fused(a,b,sa,sb,positions,table,ops):
     if cp8_r4.mode in ("r4","r4pack"):
         cp8_r4.angular_input = positions,torch.view_as_real(table)
     t = len(a)
-    z = torch.empty((t,32768),device=a.device,dtype=torch.bfloat16)
+    import cp8_r7
+    z = cp8_r7.empty("query",(t,32768),a.device,torch.bfloat16)
     bm,bn = (256,128) if cp8_fusion.round3() and t >= 3072 else (128,256)
     import cp8_r6
     bk = 64
@@ -58,7 +59,6 @@ def fused(a,b,sa,sb,positions,table,ops):
     grid = (triton.cdiv(t,bm)*(32768//bn),)
     args = (a,b,sa,sb,z,positions,torch.view_as_real(table),t,
             bm,bn,bk,True,2,0 if cp8_fusion.variant == "r2" else 2)
-    import cp8_r7
     if cp8_r7.enabled and t >= 2048 and cp8_r7.projection("qb",args[:7],lambda: expand[grid](*args,num_warps=8,num_stages=2)):
         pass
     elif cp8_r6.enabled and (not cp8_r6.final or t <= 1025):

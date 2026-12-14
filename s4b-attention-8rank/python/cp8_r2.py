@@ -75,14 +75,15 @@ def output(x, weight, angular, bucket, padded, replay):
         return r1.project(a,w,s,native.load_native(),native.quantize,replay,0,reference=True)
 
     def run(name):
+        import cp8_r7
         bm,bn,bk,waves,stages = tiles[name]
         if prepared is None:
-            q = torch.empty((t,8,4096), device=x.device, dtype=torch.int8)
-            xs = torch.empty((t,8,1), device=x.device, dtype=torch.float32)
+            q = cp8_r7.empty("pack",(t,8,4096),x.device,torch.int8)
+            xs = cp8_r7.empty("packscale",(t,8,1),x.device,torch.float32)
             pack(x,q,xs,angular,4096,t)
         else:
             q,xs = prepared
-        z = torch.empty((t,8192), device=x.device, dtype=x.dtype)
+        z = cp8_r7.empty("group",(t,8192),x.device,x.dtype)
         import cp8_r6
         active = cp8_r6.enabled and (not cp8_r6.final or t <= 16 or 512 <= t <= 1025)
         tuned = active and (cp8_r6.tuned or cp8_r6.final) and 512 <= t <= 1025
@@ -90,7 +91,6 @@ def output(x, weight, angular, bucket, padded, replay):
             bm,bn,bk,waves,stages = tiles["eight" if t < 1024 else "m128k"]
         grid = (triton.cdiv(t,bm)*(1024//bn),8)
         args = (q,w,z,xs,s,t,bm,bn,bk,True)
-        import cp8_r7
         if cp8_r7.enabled and t >= 2048 and cp8_r7.projection(
                 "oa",(q,w,xs,s,z,None,None),
                 lambda:r1.grouped_mm[grid](*args,num_warps=waves,num_stages=stages)):
@@ -121,8 +121,8 @@ def output(x, weight, angular, bucket, padded, replay):
             cp8_r6.screen(t,"oa",choices)
         if t < 1024:
             return replay.FusedProjectionInput(*per_token_quant_int8(z), x.dtype)
-        y = torch.empty_like(z,dtype=torch.int8)
-        scale = torch.empty((t,1), device=x.device, dtype=torch.float32)
+        y = cp8_r7.empty("wo",(t,8192),x.device,torch.int8)
+        scale = cp8_r7.empty("woscale",(t,1),x.device,torch.float32)
         if active:
             cp8_r6.fast(r1.requant_bf16,(t,),(z,y,scale),3,num_warps=8,num_stages=1,enable_fp_fusion=False)
             cp8_r6.hits.append("requant")
