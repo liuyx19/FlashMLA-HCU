@@ -51,9 +51,15 @@ def fused(a,b,sa,sb,positions,table,ops):
     t = len(a)
     z = torch.empty((t,32768),device=a.device,dtype=torch.bfloat16)
     bm,bn = (256,128) if cp8_fusion.round3() and t >= 3072 else (128,256)
-    expand[(triton.cdiv(t,bm)*(32768//bn),)](a,b,sa,sb,z,positions,torch.view_as_real(table),t,
-                                      bm,bn,64,True,2,0 if cp8_fusion.variant == "r2" else 2,
-                                      num_warps=8,num_stages=2)
+    import cp8_r6
+    grid = (triton.cdiv(t,bm)*(32768//bn),)
+    args = (a,b,sa,sb,z,positions,torch.view_as_real(table),t,
+            bm,bn,64,True,2,0 if cp8_fusion.variant == "r2" else 2)
+    if cp8_r6.enabled:
+        cp8_r6.fast(expand,grid,args,7,num_warps=8,num_stages=2)
+        cp8_r6.hits.append("expand")
+    else:
+        expand[grid](*args,num_warps=8,num_stages=2)
     if cp8_fusion.audit:
         from sglang.kernels.ops.attention.dsv4 import fused_rope_inplace
         ref=ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)

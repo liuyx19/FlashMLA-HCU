@@ -83,13 +83,42 @@ def output(x, weight, angular, bucket, padded, replay):
         else:
             q,xs = prepared
         z = torch.empty((t,8192), device=x.device, dtype=x.dtype)
-        r1.grouped_mm[(triton.cdiv(t,bm)*(1024//bn),8)](
-            q,w,z,xs,s,t,bm,bn,bk,True,num_warps=waves,num_stages=stages)
+        import cp8_r6
+        grid = (triton.cdiv(t,bm)*(1024//bn),8)
+        args = (q,w,z,xs,s,t,bm,bn,bk,True)
+        if cp8_r6.enabled:
+            cp8_r6.fast(r1.grouped_mm,grid,args,5,num_warps=waves,num_stages=stages)
+            cp8_r6.hits.append("grouped")
+        else:
+            r1.grouped_mm[grid](*args,num_warps=waves,num_stages=stages)
+        if os.getenv("CP8_R6_TILES") and t >= 512:
+            import cp8_r6_tiles
+            cp8_r6_tiles.grouped(q,w,xs,s,t,z)
+        if os.getenv("CP8_R6_SCREEN") and t <= 16:
+            def parent():
+                buf = torch.empty_like(z)
+                r1.grouped_mm[(triton.cdiv(t,bm)*(1024//bn),8)](
+                    q,w,buf,xs,s,t,bm,bn,bk,True,num_warps=waves,num_stages=stages)
+                return buf
+            choices = dict(r5=parent)
+            def cached():
+                buf = torch.empty_like(z)
+                cp8_r6.fast(r1.grouped_mm,grid,(q,w,buf,xs,s,t,bm,bn,bk,True),5,
+                            num_warps=waves,num_stages=stages)
+                return buf
+            cached()
+            choices['cached'] = cached
+            cp8_r6.add_hip(choices,q,w,xs,s,8)
+            cp8_r6.screen(t,"oa",choices)
         if t < 1024:
             return replay.FusedProjectionInput(*per_token_quant_int8(z), x.dtype)
         y = torch.empty_like(z,dtype=torch.int8)
         scale = torch.empty((t,1), device=x.device, dtype=torch.float32)
-        r1.requant_bf16[(t,)](z,y,scale,num_warps=8,num_stages=1,enable_fp_fusion=False)
+        if cp8_r6.enabled:
+            cp8_r6.fast(r1.requant_bf16,(t,),(z,y,scale),3,num_warps=8,num_stages=1,enable_fp_fusion=False)
+            cp8_r6.hits.append("requant")
+        else:
+            r1.requant_bf16[(t,)](z,y,scale,num_warps=8,num_stages=1,enable_fp_fusion=False)
         return replay.FusedProjectionInput(y,scale,x.dtype)
 
     if screen:

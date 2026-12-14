@@ -43,6 +43,18 @@ def compare(folder, first):
                for a, z in zip(r['records'], row))
     allrows = [x for r, row in zip(ranks, rows) for x in r['records'] + row]
     extra = {}
+    if candidate == 'r6':
+        assert parent == 'r5'
+        paths = {tuple(x['r6_hits']) for row in rows for x in row}
+        assert len(paths)==1 and all(paths), (case,paths)
+        extra['r6_paths'] = '+'.join(paths.pop())
+        for field in ('packed','topk_hits','pipe_tiles','score_hits','csa_pack'):
+            values = {x[field] for x in allrows}
+            assert len(values)==1, (case,field)
+            extra[field] = values.pop()
+        assert all(r['order_sha256']==ranks[0]['order_sha256'] for r in ranks)
+        assert all(a['iteration']==b['iteration'] and a['warm']==b['warm']
+                   for r,row in zip(ranks,rows) for a,b in zip(r['records'],row))
     if candidate.startswith('r5'):
         for field in ('packed','topk_hits','pipe_tiles','score_hits','csa_pack'):
             values = {x.get(field,0) for row in rows for x in row}

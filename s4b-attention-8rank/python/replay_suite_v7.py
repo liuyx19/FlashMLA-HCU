@@ -153,13 +153,19 @@ pack_sha=hashlib.sha256(pack_library.read_bytes()).hexdigest() if pack_library.e
 order_sha={name:hashlib.sha256(path.read_bytes()).hexdigest()
            for name in ('csa','replay')
            if (path:=pack_library.with_name(f'libcp8_{name}.so')).exists()}
-if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack','r5','r5csa'}:
+if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack','r5','r5csa','r6'}:
  import cp8_tune
  cp8_tune.install()
 variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
+import cp8_r6
+if os.getenv('CP8_R6_TILES'):
+ import cp8_r6_tiles
+ cp8_r6_tiles.install()
+if os.getenv('CP8_R6_SCREEN') or 'r6' in variants:
+ cp8_r6.install()
 if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
  parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
-if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4') or not args.warmup):
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5') or not args.warmup):
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
@@ -174,8 +180,10 @@ try:
    i,slot=divmod(ordinal,len(variants))
    label=variants[(slot+i)%len(variants)]
    fusion.variant='r2paired' if label=='r2control' else label
-   round5=label in ('r5','r5csa')
-   cp8_r5.enabled=label=='r5'
+   cp8_r6.enabled=label=='r6'
+   cp8_r6.hits=[]
+   round5=label in ('r5','r5csa','r6')
+   cp8_r5.enabled=label in ('r5','r6')
    cp8_r5.hits=0
    use_pack=cp8_r4.begin('r4' if round5 else label,case_name)
    pack_width=128
@@ -231,6 +239,7 @@ try:
    records[-1].update(linears=fusion.small_hits,overlap=fusion.overlap_hits)
    records[-1]['pipe_tiles']=cp8_r4.tiles
    records[-1]['score_hits']=cp8_r5.hits
+   records[-1]['r6_hits']=cp8_r6.hits
    assert cp8_r4.prepared is None
    records[-1]['packed']=cp8_r4.pack_hits
    records[-1]['csa_pack']=cp8_r4.pack_hits if pack_width==640 else 0
