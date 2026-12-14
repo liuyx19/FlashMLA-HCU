@@ -117,6 +117,15 @@ def check(m,n,splits,mode,first,cap):
         tensors[-1].fill_(n)
         tensors[3].zero_()
         assert cp8_compact.select(*tensors,original,compact,splits,mode,first,n,selector=selector)[1]==8
+        prefix=torch.zeros((m,first),device=device)
+        prefix[:,1::2]=-0.
+        status=torch.zeros(1,device=device,dtype=torch.int32)
+        invoke(compact,[*tensors,prefix,limit,values,ids,cnt,status],
+               [m,n,first,cap,splits,mode])
+        assert not int(status) and (cnt==n).all()
+        included=values.gather(1,ids.argsort(dim=1)[:,:first])
+        assert torch.equal(included.view(torch.int32),prefix.view(torch.int32))
+        print("SIGNED_ZERO_OK")
         tensors[3][0].fill_(float("nan"))
         assert run()[1]&1
         print("REJECTION_OK")

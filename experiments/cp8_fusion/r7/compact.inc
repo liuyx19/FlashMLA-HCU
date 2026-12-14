@@ -3,6 +3,7 @@
 namespace {
 __device__ __forceinline__ unsigned ordered(float x) {
     unsigned u = __float_as_uint(x);
+    if (u == 0x80000000u) u = 0; // Equal keys for -0 and +0, as in the selector.
     return u ^ ((u >> 31) ? ~0u : 0x80000000u);
 }
 

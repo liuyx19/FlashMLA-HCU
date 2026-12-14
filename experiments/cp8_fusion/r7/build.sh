@@ -9,6 +9,16 @@ for spec in "$@"; do
     src=s4b-attention-8rank/chain_source/native/dg_hist_score/score.hip
     flags=()
     case "$spec" in
+        split|split_csa|split_replay)
+            case "$spec" in
+                split) order='' ;;
+                split_csa) order=save ;;
+                split_replay) order=replay ;;
+            esac
+            CP8_ORDER="$order" CP8_R7_SPLIT_LDS=1 AICC="$ROCM_PATH/bin/aicc" \
+                HYTLASS_ROOT="${HYTLASS_ROOT:-../../../third_party/hytlass}" bash build.sh
+            sha256sum "build/libr7_$spec.so"
+            continue ;;
         linear) ;;
         static) flags=(-DR7_STATIC=1) ;;
         pair) flags=(-DR7_HEAD_PAIR=1) ;;
@@ -29,6 +39,7 @@ for spec in "$@"; do
         pages) src="$dir/pages.hip" ;;
         publish) src="$dir/publish.hip" ;;
         dense) src="$dir/dense.hip" ;;
+        quant) src="$dir/quant.hip" ;;
         *) echo "unknown build $spec" >&2; exit 2 ;;
     esac
     "$ROCM_PATH/bin/hipcc" -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared \

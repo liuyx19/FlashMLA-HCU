@@ -159,6 +159,22 @@ def transform(source):
                 score_scratch = _pipe.next()
 ''')
     import os
+    if os.getenv("CP8_R7_DENSE")=="1":
+        call="""        topk_transform_ragged_v2(
+            logits, compress_lens, out_offsets=ks, out_indices=selected
+        )
+"""
+        if head.count(call)!=1:
+            raise RuntimeError("Cannot locate the unchunked ragged selector")
+        head=head.replace(call,"""        import cp8_r7
+        if not (_is_hcu and cp8_r7.enabled and topk==512
+                and candidate_blocks is None and not indexer.uses_candidates
+                and not indexer.is_candidate_source and len(q_lens_cpu)==1
+                and cp8_r7.resident(topk_transform_ragged_v2,logits,compress_lens,ks,selected)):
+            topk_transform_ragged_v2(
+                logits, compress_lens, out_offsets=ks, out_indices=selected
+            )
+""",1)
     if os.getenv("CP8_R7_COMPACT"):
         anchor = "            logits = "
         assert body.count(anchor) == 1

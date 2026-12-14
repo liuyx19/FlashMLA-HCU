@@ -9,9 +9,20 @@ extra=()
 if [[ ${CP8_ORDER:-} == replay ]]; then
     out="${1:-$root/build/libcp8_replay.so}"
     extra+=(-DCP8_REPLAY_ORDER)
+    if [[ ${CP8_R7_SPLIT_LDS:-0} == 1 ]]; then
+        out="${1:-$root/build/libr7_split_replay.so}"
+        extra+=(-DCP8_R7_SPLIT_LDS)
+    fi
 elif [[ ${CP8_ORDER:-} == save ]]; then
     out="${1:-$root/build/libcp8_csa.so}"
     extra+=(-DCP8_PACK_OUT -DCP8_SAVE_ORDER)
+    if [[ ${CP8_R7_SPLIT_LDS:-0} == 1 ]]; then
+        out="${1:-$root/build/libr7_split_csa.so}"
+        extra+=(-DCP8_R7_SPLIT_LDS)
+    fi
+elif [[ ${CP8_R7_SPLIT_LDS:-0} == 1 ]]; then
+    out="${1:-$root/build/libr7_split.so}"
+    extra+=(-DCP8_PACK_OUT -DCP8_R7_SPLIT_LDS)
 elif [[ ${CP8_PACK_OUT:-0} == 1 ]]; then
     out="${1:-$root/build/libcp8_pack.so}"
     extra+=(-DCP8_PACK_OUT)
@@ -42,7 +53,7 @@ trap 'rm -f -- "$tmp"' EXIT
 
 if [[ ${CP8_ORDER:-} == save ]]; then
     nm -D --defined-only "$tmp" | awk '$3 == "cp8_csa_pack" { found=1 } END {exit !found}'
-elif [[ ${CP8_PACK_OUT:-0} == 1 ]]; then
+elif [[ ${CP8_ORDER:-} != replay && ( ${CP8_PACK_OUT:-0} == 1 || ${CP8_R7_SPLIT_LDS:-0} == 1 ) ]]; then
     nm -D --defined-only "$tmp" | awk '$3 == "cp8_flash_pack" { found=1 } END {exit !found}'
 elif ! nm -D --defined-only "$tmp" | awk '
     $3 == "flashmla_hcu_sparse_prefill" { public_api=1 }

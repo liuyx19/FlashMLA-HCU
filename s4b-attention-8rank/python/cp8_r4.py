@@ -86,6 +86,22 @@ def flash_to_woa(fn, spec, values, audit):
     from r14_attention_m80_native import pack
     assert prepared is None
     csa = values['indices'].size(-1)==640
+    import cp8_r7
+    offset=cp8_r7.options.get("CP8_R7_STRESS_OFFSET")
+    if not csa and cp8_r7.enabled and offset:
+        if cp8_r7.options.get("CP8_R7_STRESS_ALL")!="1":
+            raise ValueError("SWA offset injection requires stress checks")
+        values=values.copy()
+        for key,shift in zip(("indices","topk_length"),map(int,offset.split(","))):
+            x=values[key]
+            assert x.element_size()==4 and 0<=shift<64
+            view=x.new_empty(x.numel()+shift)[shift:].view_as(x)
+            values[key]=view.copy_(x)
+    elif not csa and cp8_r7.enabled and values["indices"].data_ptr()%16:
+        # Keep the captured tensors intact if a caller supplies a sliced view.
+        values={**values,"indices":values["indices"].clone(memory_format=torch.contiguous_format)}
+    if not csa and os.getenv("CP8_R7_STRESS_ALL")=="1":
+        audit=True
     order = torch.full_like(values['indices'],-1) if csa and audit else None
     ints, scales, mx, lse = packed(values,angular_input,order,csa)
     # Only the view and dtype of the returned tensor reach the WoA hook.
@@ -112,6 +128,12 @@ def flash_to_woa(fn, spec, values, audit):
                     (again_i,ref_i),(again_s,ref_s),(again_m,mm),(again_l,ll))]
                 if any(diff) or any(mismatch):
                     bad=(again_i!=ref_i).reshape(len(q),8,4096).sum(2)
+                    initial=(q!=ints).reshape(len(q),8,4096).sum(2)
+                    from cp8_r7 import enabled
+                    print("R7_STRESS_DIFF",torch.distributed.get_rank(),enabled,len(q),
+                          initial.nonzero()[:20].tolist(),diff,mismatch,
+                          [(k,v.data_ptr()%256) for k,v in values.items() if isinstance(v,torch.Tensor)],
+                          flush=True)
                     raise ValueError(("R7 SWA repeat",run,diff,mismatch,
                                       bad.nonzero()[:12].tolist(),(xs!=scales).nonzero()[:12].tolist()))
             print(f"R7_STRESS {torch.distributed.get_rank()} {len(q)} {checks}",flush=True)
@@ -178,7 +200,14 @@ def check_index(fn, scores, lengths, offsets, selected, masked):
 
 @lru_cache(None)
 def library(kind='pack'):
-    dll = ct.CDLL(str(Path(__file__).resolve().parents[2]/f"build/libcp8_{kind}.so"))
+    path=Path(__file__).resolve().parents[2]/f"build/libcp8_{kind}.so"
+    if kind in ("split","split_csa","split_replay"):
+        import hashlib
+        import cp8_r7
+        path=cp8_r7.build/f"libr7_{kind}.so"
+        cp8_r7.hashes[kind]=hashlib.sha256(path.read_bytes()).hexdigest()
+        kind="pack" if kind=="split" else kind[6:]
+    dll = ct.CDLL(str(path))
     symbol,n = {'pack':('cp8_flash_pack',11),'csa':('cp8_csa_pack',12),
                 'replay':('flashmla_hcu_sparse_prefill',8)}[kind]
     call = getattr(dll,symbol)
@@ -201,7 +230,9 @@ def replay_csa(values,order):
     mx = torch.empty(q.shape[:2],device=q.device,dtype=torch.float32)
     lse = torch.empty_like(mx)
     ts = [q,kv,order,values.get('attn_sink'),lens,out,mx,lse]
-    rc = library('replay')(*[t.data_ptr() if t is not None else None for t in ts],
+    import cp8_r7
+    kind="split_replay" if cp8_r7.enabled and cp8_r7.options.get("CP8_R7_SPLIT_CSA")=="1" else "replay"
+    rc = library(kind)(*[t.data_ptr() if t is not None else None for t in ts],
                            len(q),len(kv),640,values['sm_scale'],torch.cuda.current_stream().cuda_stream)
     if rc:
         raise RuntimeError(('cp8_replay',rc))
@@ -221,7 +252,14 @@ def packed(values, angular, order=None, csa=False):
     ts = [pos,table,scales,q,kv,ids,values.get('attn_sink'),values.get('topk_length'),out,mx,lse]
     if csa:
         ts.insert(0,order)
-    rc = library('csa' if csa else 'pack')(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
+    kind='csa' if csa else 'pack'
+    if not csa and cp8_r7.enabled and cp8_r7.options.get("CP8_R7_SPLIT_LDS")=="1":
+        kind="split"
+        cp8_r7.hits.append("split_lds")
+    if csa and cp8_r7.enabled and cp8_r7.options.get("CP8_R7_SPLIT_CSA")=="1":
+        kind="split_csa"
+        cp8_r7.hits.append("split_csa")
+    rc = library(kind)(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
                    ids.shape[-1],values['sm_scale'],torch.cuda.current_stream().cuda_stream)
     if rc:
         raise RuntimeError(('cp8_flash_pack',rc))

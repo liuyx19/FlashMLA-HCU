@@ -49,7 +49,7 @@ if __name__=="__main__":
     for arg in sys.argv[1:]:
         data=list(inspect(Path(arg)))
         assert data and any(r["s_waitcnt"] for r in data),arg
-        if Path(arg).stem not in ("libr7_select","libr7_pages","libr7_publish","libr7_dense"):
+        if Path(arg).stem not in ("libr7_select","libr7_pages","libr7_publish","libr7_dense","libr7_quant"):
             assert any(r["v_mmac"] for r in data),arg
         print(arg,[(r["vgpr_count"],r["group_segment_fixed_size"],r["private_segment_fixed_size"],
                     r["v_mmac"],r["s_barrier"]) for r in data])

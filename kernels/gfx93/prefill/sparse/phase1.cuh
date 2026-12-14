@@ -2844,11 +2844,18 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         total_scale *= sink_scale;
     }
 
+    // The final PV block skips barrier 5. A peer may still read [128,144)
+    // for rescaling. Use a separate range within the same 256-float slot.
+#ifdef CP8_R7_SPLIT_LDS
+    constexpr int final_scale_base = 160;
+#else
+    constexpr int final_scale_base = 128;
+#endif
     auto* own_f32 = reinterpret_cast<__attribute__((address_space(3))) float*>(own_slot_u32);
     if (g_epi == 0) {
         gLSE[own_row] = lse_val;
         gMax_logits[own_row] = (valid_count == 0 || row_max == -INFINITY) ? -INFINITY : (row_max * params.sm_scale);
-        own_f32[128 + t_epi] = total_scale;
+        own_f32[final_scale_base + t_epi] = total_scale;
     }
     {
         const v4f sv0 = {total_scale, total_scale, total_scale, total_scale};
@@ -2858,7 +2865,7 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     __syncthreads();
 
     auto* peer_f32 = reinterpret_cast<__attribute__((address_space(3))) float*>(peer_slot_u32);
-    const float peer_scale = peer_f32[128 + t_epi];
+    const float peer_scale = peer_f32[final_scale_base + t_epi];
     {
         const v4f sv1 = {peer_scale, peer_scale, peer_scale, peer_scale};
         #pragma unroll

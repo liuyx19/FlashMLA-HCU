@@ -85,7 +85,8 @@ def build(mod, backend, batch, core, n):
     if total<=0 or length>tok.shape[1]:
         return None
     rank=mod.get_parallel().attn_cp_rank
-    a=64 if cp8_r7.options.get("CP8_R7_ALIGN")=="1" else 1
+    # Preserve allocator alignment even with a 127-token SWA history.
+    a=64
     p=8*a
     t=p+triton.cdiv(n,a)*a
     l=t+triton.cdiv(total,a)*a
@@ -141,6 +142,8 @@ def install():
             expected=parent()
             for name,value in vars(expected).items():
                 actual=getattr(result,name)
+                if isinstance(actual,torch.Tensor) and actual.data_ptr()%256:
+                    raise ValueError(("R7 metadata alignment",name))
                 if name=="c0_combined_indices":
                     audit_window(expected,actual)
                     continue

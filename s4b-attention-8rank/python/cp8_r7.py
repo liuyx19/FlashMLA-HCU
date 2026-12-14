@@ -55,6 +55,9 @@ def library(name, symbol, ptrs, ints):
 
 def install(scores,dg,spec):
     global prefix_score
+    if options.get("CP8_R7_QUANT"):
+        import cp8_r7_quant
+        cp8_r7_quant.install()
     if options.get("CP8_R7_PAGES")=="1":
         import cp8_r7_pages
         cp8_r7_pages.install()
@@ -76,6 +79,14 @@ def install(scores,dg,spec):
                         and not torch.cuda.is_current_stream_capturing()):
                     hits.append(f"lazy_scope_{step}")
                     return None
+                if (enabled and reuse and options.get("CP8_R7_ARENA")=="1"
+                        and blocks is None and q_lens_cpu and len(q_lens_cpu)==1
+                        and q_lens_cpu[0]==len(q)==4096 and step>=len(q)
+                        and width in (16384,32768,65536) and q.shape[1:]==(32,128)
+                        and q.is_cuda and q.dtype==torch.bfloat16
+                        and not torch.cuda.is_current_stream_capturing()):
+                    hits.append("dense_arena")
+                    return empty("score",(len(q),width),q.device,torch.float32)
                 return original_scope(q,width,step,q_lens_cpu,blocks)
             scores.create_score_scope=scope
     previous = scores.compute_score
@@ -204,7 +215,7 @@ def projection(kind, args, reference):
 def resident(native,scores,lengths,offsets,out):
     import cp8_fusion
     m,n=scores.shape
-    if (n not in (8192,16384,32768) or m!=4096 or scores.dtype!=torch.float32
+    if (n not in (8192,16384,32768) or m not in (2048,4096) or scores.dtype!=torch.float32
             or not scores.is_cuda or not scores.is_contiguous() or out.shape!=(m,512)
             or lengths.shape!=offsets.shape or lengths.shape!=(m,)
             or not all(x.is_contiguous() and x.device==scores.device and x.dtype==torch.int32
