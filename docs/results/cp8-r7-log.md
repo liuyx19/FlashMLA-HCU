@@ -78,3 +78,21 @@ env R7_TEST=wire sbatch experiments/cp8_fusion/r7/smoke.sbatch
 env CP8_PAIR=r6final,r7 CP8_R7_REUSE=1 CP8_R7_STATE=1 CP8_CASES=length-32768-v6/layer0,length-131072-v6/layer3,length-524288-v6/layer2,length-4096-v6/layer0,length-32769-v6/layer24,length-4099-v6/layer2,length-8193-v6/layer2,length-16385-v6/layer2,length-4099-v6/layer3,length-65536-v6/layer2 CP8_FIRST_WARM=15 WARM=4 REPS=7 sbatch --time=00:26:00 experiments/cp8_fusion/run.sbatch
 env CP8_PAIR=r6final,r7 CP8_R7_WIRE=1 CP8_CASES=length-32768-v6/layer0,length-131072-v6/layer3,length-4096-v6/layer0,length-4099-v6/layer3,length-32769-v6/layer0,length-65536-v6/layer2 CP8_FIRST_WARM=16 WARM=5 REPS=9 sbatch --time=00:18:00 experiments/cp8_fusion/run.sbatch
 ```
+
+## F. 八卡筛选、预热与同分修复
+
+- R6 九例有效测量为 [1424172](cp8-r7-stages.csv)。524288 L2 的 Score 四段合计中位数 31.548 ms，全链路 59.058 ms。首例 32768 L0 预热 15 次仍不足，迭代 15 至 18 SWA 预取约 34 至 45 ms，19 至 21 缩至 2.5 ms，首例不作性能依据。正式测量保持首例预热 20 次。
+- [1424223](cp8-r7-compact.csv) 三例总计 121.617 → 157.450 ms。524288、262144 的计时分块分别有 81/288、63/144 次因第 512 名同分整块重算。131072 原路径。1424407 单卡检查增加非零起点、长度不匹配、非有限值、溢出和同分。1424495 用额外状态缓冲记录同分行，仅对 1 至 32 行重新计算所有键，沿用原 M19 采样和线程数。抽取 1、3、32 行和实际同分行测试通过。1424510 加入按行修复并延迟分配稠密 scratch。
+- [1424354](cp8-r7-wire.csv) 六例 61.618 → 60.538 ms。命中的 32768 L0、131072 L3、4096 L0 节省 2.00%、2.31%、5.38%，其余三例未命中。状态 0/96 对 0/96 失败。
+- [1424346](cp8-r7-reuse.csv) 十例 157.251 → 152.716 ms，L0 和 L3 合计分别下降 11.93% 和 11.96%，五例 L2 下降 0.23%。状态 4/160 对 5/160 失败，均为 rank 0 的 state['kv'][2][0] 第 0 页。16385 L2 末轮 R7 有 146 字节不同，R6 历史 1423522 该位置也曾有差异，1424502 关闭全部 R7 优化做双路对照。
+- 1424426 和 1424449 单卡脚本变量冲突导致测量中止。修正后 1424459 测 WqB、WoA 与重量化，4096 行常规缓存 2.1584 → 2.1437 ms，逐轮 empty_cache 3.1099 → 2.1475 ms。2049 行分别节省 1.12% 和 23.99%，1024 行为 2.12% 和 1.95%。1424483 八卡两侧都仅在换例时清缓存。各轮继续重新加载、计时及检查。常规缓存结果单列。
+
+```bash
+python3 experiments/cp8_fusion/r7_stages.py ../replay-results/fusion-1424172 --csv docs/results/cp8-r7-stages.csv
+bash experiments/cp8_fusion/r7/build.sh select
+env R7_HIP_SELECT=1 R7_TEST=edges R7_COMPACT=rotcompact CP8_R7_LIBS=rot,rotpair sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env R7_TEST=cache sbatch --output=build/r7cache-%j.log experiments/cp8_fusion/r7/smoke.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_REUSE=1 CP8_R7_KEEP_CACHE=1 CP8_R7_STATE=1 CP8_CASES=length-32768-v6/layer0,length-131072-v6/layer3,length-524288-v6/layer2,length-4096-v6/layer0,length-32769-v6/layer24,length-4099-v6/layer2,length-8193-v6/layer2,length-16385-v6/layer2,length-4099-v6/layer3,length-65536-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:36:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_CASES=length-16385-v6/layer2,length-4099-v6/layer2,length-8193-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:18:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_STATE=1 CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-131072-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:22:00 experiments/cp8_fusion/run.sbatch
+```

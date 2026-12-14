@@ -21,3 +21,22 @@ if __name__=="__main__":
                 assert cp8_wire.prepare(pos,ids,rank,(rank+1)%8,extent,history,page) is not None
     assert len(cp8_r7.hits)==30
     print("WIRE_OK",len(cp8_r7.hits))
+    cp8_r7.options["CP8_R7_REUSE"]="1"
+    device=torch.device("cuda",torch.cuda.current_device())
+    def scratch(n):
+        return cp8_r7.empty("test",(n,512),device,torch.bfloat16)
+    cp8_r7.begin("r7")
+    first=scratch(4)
+    first.fill_(17)
+    assert scratch(4).data_ptr()!=first.data_ptr()
+    cp8_r7.begin("r6final")
+    assert scratch(4).data_ptr()!=first.data_ptr() and not cp8_r7.hits
+    cp8_r7.begin("r7")
+    second=scratch(4)
+    assert first.data_ptr()==second.data_ptr() and cp8_r7.hits==["reuse_test"]
+    second.fill_(3)
+    assert torch.all(first==3)
+    cp8_r7.begin("r7")
+    assert scratch(7).data_ptr()!=first.data_ptr()
+    cp8_r7.workspace.clear()
+    print("WORKSPACE_OK")

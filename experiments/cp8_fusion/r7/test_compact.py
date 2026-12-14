@@ -68,6 +68,22 @@ def check(m,n,splits,mode,first,cap):
             dense()
             invoke(m19,[ref,tensors[-1],tensors[-2],chosen,None],[m,n])
         base()
+        if selector:
+            tracked=function("build/libr7_select.so","r7_track",5,2)
+            hits=[]
+            def repaired():
+                return cp8_compact.select(*tensors,original,compact,splits,mode,first,cap,
+                                          selector=tracked,repair=m19,hits=hits)
+            fixed,reason=repaired()
+            assert not reason and torch.equal(chosen.sort(1).values,fixed.sort(1).values)
+            assert bool(hits)==tied
+            for rows in ([0],[7,13,m-1],list(range(32))):
+                subset=torch.tensor(rows,device=device,dtype=torch.int32)
+                fixed.fill_(-1)
+                cp8_compact.repair_rows(tensors,subset,fixed,original,m19)
+                assert torch.equal(chosen[rows].sort(1).values,fixed[rows].sort(1).values)
+                assert (fixed[32]==-1).all()
+            print("REPAIR_OK",m,n,hits[:1],measure(repaired))
         if out is not None:
             assert torch.equal(chosen.sort(1).values,out.sort(1).values)
         print("TIMING",m,n,measure(dense),measure(base),measure(run),status)
@@ -90,12 +106,20 @@ def check(m,n,splits,mode,first,cap):
             assert torch.equal(candidate.view(torch.int32),ref.view(torch.int32))
     else:
         assert not status
-        assert cp8_compact.select(*tensors,original,compact,splits,mode,first,513)[1]&2
+        assert cp8_compact.select(*tensors,original,compact,splits,mode,first,513,selector=selector)[1]&2
+        assert cp8_compact.select(*tensors,original,compact,splits,mode,first,cap,
+                                   selector=selector,lengths=tensors[-1]-1)[1]&32
+        tensors[-2][1]=17
+        assert run()[1]&4
+        tensors[-2].zero_()
         tensors[-1][0]=first-1
         assert run()[1]&4
         tensors[-1].fill_(n)
         tensors[3].zero_()
-        assert cp8_compact.select(*tensors,original,compact,splits,mode,first,n)[1]==8
+        assert cp8_compact.select(*tensors,original,compact,splits,mode,first,n,selector=selector)[1]==8
+        tensors[3][0].fill_(float("nan"))
+        assert run()[1]&1
+        print("REJECTION_OK")
 
 
 if __name__=="__main__":
@@ -118,6 +142,10 @@ if __name__=="__main__":
             x[511],x[512]=a,b
             invoke(selector,[x,ids,count,out,status],[1,1024])
             assert int(status)==8
+            queue=torch.zeros(3,device=device,dtype=torch.int32)
+            tracked=function("build/libr7_select.so","r7_track",5,2)
+            invoke(tracked,[x,ids,count,out,queue],[1,1024])
+            assert queue.tolist()==[8,1,0]
     check(64,4096,2,1,1024,4096)
     for m,n,splits,mode in [(1024,262144,8,1),(2048,131072,8,0),(4096,65536,16,0)]:
         check(m,n,splits,mode,16384,n//8)

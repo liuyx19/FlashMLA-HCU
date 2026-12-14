@@ -57,6 +57,18 @@ def install(scores,dg,spec):
     global prefix_score
     if options.get("CP8_R7_COMPACT"):
         prefix_score=dg.function(spec["dir"]+"/score.so",spec["hash"]["score.so"],"dg_hist_score")
+        if options.get("CP8_R7_LAZY"):
+            original_scope=scores.create_score_scope
+            def scope(q,width,step,q_lens_cpu,blocks):
+                # A declined band still gets a complete R5 score tensor from
+                # cp8_r5.wrap; a successful compact band needs no dense storage.
+                if (enabled and blocks is None and len(q)==4096 and q_lens_cpu
+                        and len(q_lens_cpu)==1 and sum(q_lens_cpu)==len(q)
+                        and (step,width) in ((1024,262144),(2048,131072))):
+                    hits.append("lazy_scope")
+                    return None
+                return original_scope(q,width,step,q_lens_cpu,blocks)
+            scores.create_score_scope=scope
     previous = scores.compute_score
 
     def score(native, scratch, q, kv, weights, start, stop, width, **kw):
@@ -194,10 +206,15 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
             or torch.cuda.is_current_stream_capturing()):
         return False
     splits,mode=cp8_r5.plans[(m,n,width)]
+    repair=None
+    if options.get("CP8_R7_REPAIR")=="1":
+        from r14_attention_m19_live import launcher
+        repair=launcher(1024,8192 if n==262144 else 4096)
     result=cp8_compact.select(q,*kv,weights,ks,ke,prefix_score,
           library("rotcompact","r7_compact",12,6),splits,mode,16384,n//8,
-          diagnostic=cp8_fusion.audit,selector=library("select","r7_select",5,2),
-          lengths=lengths)
+          diagnostic=cp8_fusion.audit,
+          selector=library("select","r7_track" if repair else "r7_select",5,2),
+          lengths=lengths,repair=repair,hits=hits)
     chosen,reason=result[:2]
     if reason:
         hits.append(f"dense_fallback_{reason}")

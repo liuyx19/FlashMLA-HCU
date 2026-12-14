@@ -172,6 +172,7 @@ if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3',
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
+ keep_cache=os.getenv('CP8_R7_KEEP_CACHE')=='1'
  for index,case_name in enumerate(case_names):
   args.warmup=max(default_warmup,int(os.getenv('CP8_FIRST_WARM','0'))) if index==0 else default_warmup
   case=repo/'cases'/case_name/('rank%d'%rank);host_cache={}
@@ -219,6 +220,9 @@ try:
    reference=torch.load(case/'expected.pt',map_location='cuda',weights_only=True)
    torch.cuda.synchronize();torch.distributed.barrier()
    start=torch.cuda.Event(enable_timing=True);end=torch.cuda.Event(enable_timing=True)
+   if 'r7' in variants:
+    torch.cuda.reset_peak_memory_stats()
+    live_before=torch.cuda.memory_allocated()
    flash_calls_before=source_flash_calls
    if os.getenv('CP8_PROFILE'):
     import cp8_r3
@@ -236,6 +240,8 @@ try:
     else:
      result=attention_chain.run(state)
    end.record();torch.cuda.synchronize();wall_ms=(time.perf_counter()-wall)*1000
+   if 'r7' in variants:
+    live_peak=torch.cuda.max_memory_allocated()
    if not isinstance(result,torch.Tensor):result=result.x
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
@@ -252,6 +258,8 @@ try:
    records[-1]['r6_hits']=cp8_r6.hits
    records[-1]['r7_hits']=cp8_r7.hits
    records[-1]['r7_workspace_bytes']=sum(x.numel()*x.element_size() for x in cp8_r7.workspace.values())
+   if 'r7' in variants:
+    records[-1].update(torch_peak_bytes=live_peak,torch_before_bytes=live_before)
    records[-1]['r6_tuned']=(cp8_r6.tuned or cp8_r6.final) and cp8_r6.enabled
    assert cp8_r4.prepared is None
    records[-1]['packed']=cp8_r4.pack_hits
@@ -269,8 +277,12 @@ try:
     records[-1]['persistent_state']=compare(actual_state,expected_state)
     del expected_state,actual_state
    print('RESULT',case_name,rank,records[-1],flush=True)
-   del state,result,reference,delta;gc.collect();torch.cuda.empty_cache()
+   del state,result,reference,delta;gc.collect()
+   if not keep_cache:
+    torch.cuda.empty_cache()
   cp8_r7.workspace.clear()
+  if keep_cache:
+   torch.cuda.empty_cache()
   result_file=outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)
   result_file.write_text(json.dumps(dict(rank=rank,case=case_name,records=paired[variants[0]],
       candidates={k:paired[k] for k in variants[1:]},

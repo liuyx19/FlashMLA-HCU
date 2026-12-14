@@ -1,0 +1,117 @@
+job,case,stage,n,min_calls,max_calls,ms
+fusion-1424172,length-260000-v6/layer2,chain,7,1,1,33.064625
+fusion-1424172,length-260000-v6/layer2,FlashMLA,7,1,1,2.012799
+fusion-1424172,length-260000-v6/layer2,Q,7,1,1,1.248639
+fusion-1424172,length-260000-v6/layer2,Q.kernel,7,1,1,1.235839
+fusion-1424172,length-260000-v6/layer2,WoA,7,1,1,0.80528
+fusion-1424172,length-260000-v6/layer2,WoB,7,1,1,0.523679
+fusion-1424172,length-260000-v6/layer2,attention,7,1,1,2.507678
+fusion-1424172,length-260000-v6/layer2,"linear(3828, 1280)",7,1,1,0.28784
+fusion-1424172,length-260000-v6/layer2,"linear(3828, 5120)",7,1,1,0.53536
+fusion-1424172,length-260000-v6/layer2,"linear(3828, 8192)",7,1,1,0.510559
+fusion-1424172,length-260000-v6/layer2,maybe_prefetch_cp_kv_extra,7,1,1,0.05136
+fusion-1424172,length-260000-v6/layer2,maybe_prefetch_cp_kv_swa,7,1,1,0.10608
+fusion-1424172,length-260000-v6/layer2,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.01248
+fusion-1424172,length-260000-v6/layer2,score,7,2,2,13.611354
+fusion-1424172,length-262144-v6/layer2,chain,7,1,1,35.883984
+fusion-1424172,length-262144-v6/layer2,FlashMLA,7,1,1,2.162399
+fusion-1424172,length-262144-v6/layer2,Q,7,1,1,1.3608
+fusion-1424172,length-262144-v6/layer2,Q.kernel,7,1,1,1.3472
+fusion-1424172,length-262144-v6/layer2,WoA,7,1,1,0.81968
+fusion-1424172,length-262144-v6/layer2,WoB,7,1,1,0.523199
+fusion-1424172,length-262144-v6/layer2,attention,7,1,1,2.671678
+fusion-1424172,length-262144-v6/layer2,"linear(4096, 1280)",7,1,1,0.290079
+fusion-1424172,length-262144-v6/layer2,"linear(4096, 5120)",7,1,1,0.49168
+fusion-1424172,length-262144-v6/layer2,"linear(4096, 8192)",7,1,1,0.509279
+fusion-1424172,length-262144-v6/layer2,maybe_prefetch_cp_kv_extra,7,1,1,0.04352
+fusion-1424172,length-262144-v6/layer2,maybe_prefetch_cp_kv_swa,7,1,1,0.06416
+fusion-1424172,length-262144-v6/layer2,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.01264
+fusion-1424172,length-262144-v6/layer2,score,7,2,2,15.148149
+fusion-1424172,length-32768-v6/layer0,chain,7,1,1,42.880783
+fusion-1424172,length-32768-v6/layer0,FlashMLA,7,1,1,1.292479
+fusion-1424172,length-32768-v6/layer0,Q,7,1,1,2.373599
+fusion-1424172,length-32768-v6/layer0,Q.kernel,7,1,1,2.205919
+fusion-1424172,length-32768-v6/layer0,WoA,7,1,1,1.331039
+fusion-1424172,length-32768-v6/layer0,WoB,7,1,1,0.7832
+fusion-1424172,length-32768-v6/layer0,attention,7,1,1,1.405439
+fusion-1424172,length-32768-v6/layer0,"linear(4096, 5120)",7,1,1,0.47088
+fusion-1424172,length-32768-v6/layer0,"linear(4096, 8192)",7,1,1,0.63008
+fusion-1424172,length-32768-v6/layer0,maybe_prefetch_cp_kv_extra,7,1,1,0.0176
+fusion-1424172,length-32768-v6/layer0,maybe_prefetch_cp_kv_swa,7,1,1,33.849903
+fusion-1424172,length-32768-v6/layer0,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.01184
+fusion-1424172,length-32768-v6/layer3,chain,7,1,1,11.246876
+fusion-1424172,length-32768-v6/layer3,FlashMLA,7,1,1,2.55936
+fusion-1424172,length-32768-v6/layer3,Q,7,1,1,2.262239
+fusion-1424172,length-32768-v6/layer3,Q.kernel,7,1,1,2.131519
+fusion-1424172,length-32768-v6/layer3,WoA,7,1,1,1.357919
+fusion-1424172,length-32768-v6/layer3,WoB,7,1,1,0.77728
+fusion-1424172,length-32768-v6/layer3,attention,7,1,1,2.803839
+fusion-1424172,length-32768-v6/layer3,"linear(4096, 5120)",7,1,1,0.4792
+fusion-1424172,length-32768-v6/layer3,"linear(4096, 8192)",7,1,1,0.62496
+fusion-1424172,length-32768-v6/layer3,maybe_prefetch_cp_kv_extra,7,1,1,0.20832
+fusion-1424172,length-32768-v6/layer3,maybe_prefetch_cp_kv_swa,7,1,1,1.764959
+fusion-1424172,length-32768-v6/layer3,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.01632
+fusion-1424172,length-32769-v6/layer3,chain,7,1,1,5.444798
+fusion-1424172,length-32769-v6/layer3,FlashMLA,7,1,1,0.1952
+fusion-1424172,length-32769-v6/layer3,Q,7,1,1,0.42128
+fusion-1424172,length-32769-v6/layer3,WoA,7,1,1,0.402719
+fusion-1424172,length-32769-v6/layer3,WoB,7,1,1,0.30096
+fusion-1424172,length-32769-v6/layer3,attention,7,1,1,1.19792
+fusion-1424172,length-32769-v6/layer3,"linear(8, 1280)",7,1,1,0.16192
+fusion-1424172,length-32769-v6/layer3,"linear(8, 5120)",7,1,1,0.17552
+fusion-1424172,length-32769-v6/layer3,"linear(8, 8192)",7,1,1,0.157919
+fusion-1424172,length-32769-v6/layer3,maybe_prefetch_cp_kv_extra,7,1,1,1.103359
+fusion-1424172,length-32769-v6/layer3,maybe_prefetch_cp_kv_swa,7,1,1,0.39792
+fusion-1424172,length-32769-v6/layer3,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.07328
+fusion-1424172,length-4096-v6/layer0,chain,7,1,1,6.597757
+fusion-1424172,length-4096-v6/layer0,FlashMLA,7,1,1,0.26496
+fusion-1424172,length-4096-v6/layer0,Q,7,1,1,0.500159
+fusion-1424172,length-4096-v6/layer0,Q.kernel,7,1,1,0.360159
+fusion-1424172,length-4096-v6/layer0,WoA,7,1,1,0.32928
+fusion-1424172,length-4096-v6/layer0,WoB,7,1,1,0.3536
+fusion-1424172,length-4096-v6/layer0,attention,7,1,1,0.64048
+fusion-1424172,length-4096-v6/layer0,"linear(512, 5120)",7,1,1,0.20784
+fusion-1424172,length-4096-v6/layer0,"linear(512, 8192)",7,1,1,0.21552
+fusion-1424172,length-4096-v6/layer0,maybe_prefetch_cp_kv_extra,7,1,1,0.01264
+fusion-1424172,length-4096-v6/layer0,maybe_prefetch_cp_kv_swa,7,1,1,1.853119
+fusion-1424172,length-4096-v6/layer0,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.01248
+fusion-1424172,length-4096-v6/layer24,chain,7,1,1,5.968158
+fusion-1424172,length-4096-v6/layer24,Q,7,1,1,0.416
+fusion-1424172,length-4096-v6/layer24,WoA,7,1,1,0.36912
+fusion-1424172,length-4096-v6/layer24,WoB,7,1,1,0.28928
+fusion-1424172,length-4096-v6/layer24,attention,7,1,1,0.623199
+fusion-1424172,length-4096-v6/layer24,"linear(16, 1280)",7,2,2,0.42448
+fusion-1424172,length-4096-v6/layer24,"linear(16, 5120)",7,1,1,0.175199
+fusion-1424172,length-4096-v6/layer24,"linear(16, 8192)",7,1,1,0.1496
+fusion-1424172,length-4096-v6/layer24,maybe_prefetch_cp_kv_extra,7,1,1,0.11808
+fusion-1424172,length-4096-v6/layer24,maybe_prefetch_cp_kv_swa,7,1,1,0.37904
+fusion-1424172,length-4096-v6/layer24,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.07104
+fusion-1424172,length-524288-v6/layer2,chain,7,1,1,59.058216
+fusion-1424172,length-524288-v6/layer2,FlashMLA,7,1,1,2.186398
+fusion-1424172,length-524288-v6/layer2,Q,7,1,1,1.3792
+fusion-1424172,length-524288-v6/layer2,Q.kernel,7,1,1,1.3656
+fusion-1424172,length-524288-v6/layer2,WoA,7,1,1,0.861759
+fusion-1424172,length-524288-v6/layer2,WoB,7,1,1,0.51824
+fusion-1424172,length-524288-v6/layer2,attention,7,1,1,2.825598
+fusion-1424172,length-524288-v6/layer2,"linear(4096, 1280)",7,1,1,0.25664
+fusion-1424172,length-524288-v6/layer2,"linear(4096, 5120)",7,1,1,0.491199
+fusion-1424172,length-524288-v6/layer2,"linear(4096, 8192)",7,1,1,0.50528
+fusion-1424172,length-524288-v6/layer2,maybe_prefetch_cp_kv_extra,7,1,1,0.04352
+fusion-1424172,length-524288-v6/layer2,maybe_prefetch_cp_kv_swa,7,1,1,0.06512
+fusion-1424172,length-524288-v6/layer2,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.01248
+fusion-1424172,length-524288-v6/layer2,score,7,4,4,31.547667
+fusion-1424172,length-65536-v6/layer2,chain,7,1,1,20.446392
+fusion-1424172,length-65536-v6/layer2,FlashMLA,7,1,1,2.252959
+fusion-1424172,length-65536-v6/layer2,Q,7,1,1,1.365119
+fusion-1424172,length-65536-v6/layer2,Q.kernel,7,1,1,1.35184
+fusion-1424172,length-65536-v6/layer2,WoA,7,1,1,0.863519
+fusion-1424172,length-65536-v6/layer2,WoB,7,1,1,0.51904
+fusion-1424172,length-65536-v6/layer2,attention,7,1,1,2.554079
+fusion-1424172,length-65536-v6/layer2,"linear(4096, 1280)",7,1,1,0.299999
+fusion-1424172,length-65536-v6/layer2,"linear(4096, 5120)",7,1,1,0.53104
+fusion-1424172,length-65536-v6/layer2,"linear(4096, 8192)",7,1,1,0.50624
+fusion-1424172,length-65536-v6/layer2,maybe_prefetch_cp_kv_extra,7,1,1,0.04336
+fusion-1424172,length-65536-v6/layer2,maybe_prefetch_cp_kv_swa,7,1,1,0.06528
+fusion-1424172,length-65536-v6/layer2,maybe_wait_cp_kv_swa_prefetch,7,1,1,0.01264
+fusion-1424172,length-65536-v6/layer2,score,7,1,1,3.273439
+fusion-1424172,length-65536-v6/layer2,topk,7,1,1,2.573278

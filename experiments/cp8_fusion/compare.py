@@ -74,7 +74,14 @@ def compare(folder, first):
                                             for row in rows for x in row if not x['warm'])
         extra['fallback_bands']=sum(n for h,n in paths.items() if h.startswith('dense_fallback'))
         extra['unequal_measured']=sum(not x['equal_to_first'] for x in allrows if not x['warm'])
-        extra['ordered_state_checks']=16
+        extra['state_checks_per_version']=16
+        extra['workspace_bytes']=max(x.get('r7_workspace_bytes',0) for x in allrows)
+        for key,version in [('base',parent),('trial',candidate)]:
+            sample=[x for x in allrows if x['variant']==version and not x['warm']]
+            extra[key+'_peak_bytes']=max((x['torch_peak_bytes'] for x in sample
+                                          if 'torch_peak_bytes' in x),default=None)
+            extra[key+'_increment_bytes']=max((x['torch_peak_bytes']-x['torch_before_bytes']
+                for x in sample if 'torch_peak_bytes' in x),default=None)
     if candidate in ('r6','r6final'):
         assert parent == 'r5'
         paths = {tuple(x['r6_hits']) for row in rows for x in row}

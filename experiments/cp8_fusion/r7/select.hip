@@ -7,7 +7,9 @@ static __device__ __forceinline__ unsigned key(float x) {
     return u^((u>>31)?~0u:0x80000000u);
 }
 
-// Exact 512-set. Decline ambiguous cutoff ties instead of imposing a new order.
+// A tie crossing the cutoff requires the original selector. Queue only those
+// rows for recomputation when the caller supplies the extended status buffer.
+template<bool track>
 __global__ __launch_bounds__(256) void select512(const float* values, const int* ids,
                                         const int* lengths, int* out, int* status, int cap) {
     int r=blockIdx.x, t=threadIdx.x;
@@ -51,7 +53,6 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
                     if (c>=rem) {
                         prefix=p|(unsigned(hi-u)<<shift);
                         left=rem;
-                        if (pass==3 && rem!=c) atomicOr(status,8);
                         break;
                     }
                     rem-=c;
@@ -67,13 +68,29 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
         }
     }
     __syncthreads();
-    if (!t && count!=512) atomicOr(status,8);
-    return;
+    if (!t && count!=512) {
+        if (count<512) {
+            atomicOr(status,16);
+        } else {
+            atomicOr(status,8);
+            if constexpr (track) {
+                int at=atomicAdd(status+1,1);
+                status[2+at]=r;
+            }
+        }
+    }
 }
 
 extern "C" int r7_select(const float* v,const int* ids,const int* counts,
                          int* out,int* status,int rows,int cap,hipStream_t s) {
     if (rows<=0 || cap<512) return -1;
-    select512<<<rows,256,0,s>>>(v,ids,counts,out,status,cap);
+    select512<false><<<rows,256,0,s>>>(v,ids,counts,out,status,cap);
+    return hipGetLastError();
+}
+
+extern "C" int r7_track(const float* v,const int* ids,const int* counts,
+                        int* out,int* status,int rows,int cap,hipStream_t s) {
+    if (rows<=0 || cap<512) return -1;
+    select512<true><<<rows,256,0,s>>>(v,ids,counts,out,status,cap);
     return hipGetLastError();
 }
