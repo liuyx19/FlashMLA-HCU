@@ -284,11 +284,19 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
     if options.get("CP8_R7_REPAIR")=="1":
         from r14_attention_m19_live import launcher
         repair=launcher(1024,8192 if n==262144 else 4096)
+    first,capacity,buffers=16384,n//8,None
+    band=options.get('CP8_R7_BAND')
+    if band in ('pool','narrow','both'):
+        import cp8_r7_band
+        first,capacity=cp8_r7_band.layout(n,band!='pool')
+        if band!='narrow':
+            buffers=cp8_r7_band.buffers(q,first,capacity)
+        hits.append('band_'+band)
     result=cp8_compact.select(q,*kv,weights,ks,ke,prefix_score,
-          library("tails" if tail else "rotcompact","r7_compact",12,6),splits,mode,16384,n//8,
+          library("tails" if tail else "rotcompact","r7_compact",12,6),splits,mode,first,capacity,
           diagnostic=cp8_fusion.audit,
           selector=library("select","r7_track" if repair else "r7_select",5,2),
-          lengths=lengths,repair=repair,hits=hits)
+          lengths=lengths,repair=repair,hits=hits,buffers=buffers)
     chosen,reason=result[:2]
     if reason:
         hits.append(f"dense_fallback_{reason}")
@@ -308,7 +316,7 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
         # Check in strips to bound peak scratch during the audit.
         for lo in range(0,m,64):
             band=slice(lo,lo+64)
-            valid=torch.arange(n//8,device=q.device)[None,:]<counts[band,None]
+            valid=torch.arange(capacity,device=q.device)[None,:]<counts[band,None]
             ref=dense[band].gather(1,ids[band].masked_fill(~valid,0).long())
             if (not torch.equal(ref[valid].view(torch.int32),values[band][valid].view(torch.int32))
                     or not torch.equal((dense[band]>=limit[band,None]).sum(1),counts[band].long())):

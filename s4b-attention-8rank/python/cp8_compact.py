@@ -21,10 +21,14 @@ def repair_rows(inputs, rows, chosen, score, m19):
 
 
 def select(q, k, sf, weights, start, stop, prefix_score, compact, splits, mode, first, cap,
-           diagnostic=False, marks=None, selector=None, lengths=None, repair=None, hits=None):
+           diagnostic=False, marks=None, selector=None, lengths=None, repair=None, hits=None,
+           buffers=None):
     device=q.device
     m,n=len(q),len(k)
-    prefix=torch.empty((m,first),dtype=torch.float32,device=device)
+    if buffers is None:
+        prefix=torch.empty((m,first),dtype=torch.float32,device=device)
+    else:
+        prefix,values,ids=buffers
     ptrs=[x.data_ptr() for x in (q,k,sf,weights,start,stop)]
     stream=torch.cuda.current_stream(device).cuda_stream
     rc=prefix_score(*ptrs,prefix.data_ptr(),m,first,first,min(m//32,32),1,stream)
@@ -33,10 +37,12 @@ def select(q, k, sf, weights, start, stop, prefix_score, compact, splits, mode, 
     if marks is not None:
         marks[0].record()
     limit=torch.empty((m,),dtype=torch.float32,device=device)
-    values=torch.empty((m,cap),dtype=torch.float32,device=device)
+    if buffers is None:
+        values=torch.empty((m,cap),dtype=torch.float32,device=device)
     if selector is None or diagnostic:
         values.fill_(-torch.inf)
-    ids=torch.empty_like(values,dtype=torch.int32)
+    if buffers is None:
+        ids=torch.empty_like(values,dtype=torch.int32)
     counts=torch.empty((m,),dtype=torch.int32,device=device)
     status=torch.zeros(m+2 if repair is not None else 1,dtype=torch.int32,device=device)
     if lengths is not None:
