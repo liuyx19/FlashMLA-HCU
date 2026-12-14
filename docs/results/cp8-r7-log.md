@@ -229,3 +229,31 @@ python3 experiments/cp8_fusion/r7/stability.py docs/results/cp8-r7-final.csv
 env R7_TEST=quant CP8_R7_QUANT=hip sbatch experiments/cp8_fusion/r7/smoke.sbatch
 env R7_TEST=bounds sbatch experiments/cp8_fusion/r7/smoke.sbatch
 ```
+
+## O. 原始基线和单独运行
+
+- [1425401](cp8-r7-baseline.csv) 全部八个分片完成。原始 baseline 869.155 → R7 591.956 ms，下降 31.89%，64 例、576 轮全部更快。墙钟 871.852 → 594.353 ms。R7 对采集的有效行最大误差与原版均为 0.05078125。补齐行两侧分别为 2.78125 和 2.85107421875。后者为 1425501 的 262147 L2，预热轮序号 1，第 0、2、4 卡，每卡 8 行含 3 个有效行，对应有效行最大差异不超过 0.017578125。KV 状态为 4 和 5 次失败，范围同前。1425625 为关闭全部 R7 优化后的补齐行复查。
+- 1425593 单独运行 r7final，层 0、2、3、24 共 4 例各 8 卡，2 次预热和 3 次迭代，共 160 份迭代记录，正式开关与配对一致，命中预期且输出均有限，所有状态检查通过。只核对入口。
+
+```bash
+python3 experiments/cp8_fusion/r7/results.py 1425432 1425501 1425519 1425520 1425521 1425522 1425523 1425401 --release baseline --csv docs/results/cp8-r7-baseline.csv
+env CP8_PAIR=r6final,r7 CP8_R7_ROWS=1 CP8_R7_STATE=1 CP8_CASES=length-262147-v6/layer2,length-65539-v6/layer2,length-32769-v6/layer2 WARM=6 REPS=24 sbatch --time=00:23:00 experiments/cp8_fusion/run.sbatch
+env CP8_VARIANT=r7final CP8_CASES=length-32768-v6/layer0,length-524288-v6/layer2,length-32769-v6/layer3,length-4096-v6/layer24 WARM=2 REPS=3 sbatch --time=00:20:00 experiments/cp8_fusion/run.sbatch
+```
+
+## P. 保留缓存、逐行追踪和额外试验
+
+- [1425415](cp8-r7-warm.csv) 原始分片 1425541,1425542,1425543,1425592,1425626,1425627,1425628,1425415。保留缓存时 595.727 → 554.965 ms，下降 6.84%，63 例更快，561/576 轮更快。260000 L2 慢 0.070 ms。状态检查 4 / 6 失败，均为前三组记录的 KV 页。三组各 512 份原始 JSON 经过 verify.py 复算，CSV 全部一致。仅看测量轮，三组对照与 R7 全部为有效行最大 0.05078125、补齐行最大 2.78125。
+- [1425625](cp8-r7-pad.csv) 关闭所有优化的 R6 双路短尾对照，有效行最大配对差异 0.03515625、补齐行 1.189453125。1425710 使用原始基线对 R7 做 262147 L2 逐行追踪。两侧对采集均达到有效行 0.017578125、补齐行 3.0205078125。重复同输入也有注意力输出和 LSE 差异。逐行检查从未用于计时。
+- 1425724 使用 24576（262144 列）或 20480（其余长列）个前缀键，容量按 n/16，单流复用一个缓冲区。1425730 只复用，不改容量。1425824 对相同输入额外采集 R6 与 R7 写入槽和物理索引。以上是补充试验，均与三组正式记录分开。
+
+```bash
+python3 experiments/cp8_fusion/r7/results.py 1425541 1425542 1425543 1425592 1425626 1425627 1425628 1425415 --release warm --csv docs/results/cp8-r7-warm.csv
+python3 experiments/cp8_fusion/r7/verify.py
+python3 experiments/cp8_fusion/r7/stability.py docs/results/cp8-r7-{final,baseline,warm}.csv
+env CP8_PAIR=baseline,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_TAIL=1 CP8_CASES=length-262147-v6/layer2 WARM=5 REPS=18 sbatch --time=00:20:00 experiments/cp8_fusion/run.sbatch
+python3 experiments/cp8_fusion/r7/tail.py ../replay-results/fusion-1425710
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_R7_BAND=both CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-260000-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:28:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_R7_BAND=pool CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-260000-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:28:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_R7_KV=1 CP8_CASES=length-16385-v6/layer2,length-4099-v6/layer2,length-8193-v6/layer2,length-16384-v6/layer2 WARM=1 REPS=1 sbatch --time=00:15:00 experiments/cp8_fusion/run.sbatch
+```
