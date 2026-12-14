@@ -52,12 +52,15 @@ def fused(a,b,sa,sb,positions,table,ops):
     z = torch.empty((t,32768),device=a.device,dtype=torch.bfloat16)
     bm,bn = (256,128) if cp8_fusion.round3() and t >= 3072 else (128,256)
     import cp8_r6
+    bk = 64
+    if cp8_r6.enabled and (cp8_r6.tuned or cp8_r6.final) and t <= 1025:
+        bm,bn,bk = 128,128,128
     grid = (triton.cdiv(t,bm)*(32768//bn),)
     args = (a,b,sa,sb,z,positions,torch.view_as_real(table),t,
-            bm,bn,64,True,2,0 if cp8_fusion.variant == "r2" else 2)
-    if cp8_r6.enabled:
+            bm,bn,bk,True,2,0 if cp8_fusion.variant == "r2" else 2)
+    if cp8_r6.enabled and (not cp8_r6.final or t <= 1025):
         cp8_r6.fast(expand,grid,args,7,num_warps=8,num_stages=2)
-        cp8_r6.hits.append("expand")
+        cp8_r6.hits.append("expand128" if bk==128 else "expand")
     else:
         expand[grid](*args,num_warps=8,num_stages=2)
     if cp8_fusion.audit:

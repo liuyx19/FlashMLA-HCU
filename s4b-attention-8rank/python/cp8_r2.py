@@ -84,11 +84,15 @@ def output(x, weight, angular, bucket, padded, replay):
             q,xs = prepared
         z = torch.empty((t,8192), device=x.device, dtype=x.dtype)
         import cp8_r6
+        active = cp8_r6.enabled and (not cp8_r6.final or t <= 16 or 512 <= t <= 1025)
+        tuned = active and (cp8_r6.tuned or cp8_r6.final) and 512 <= t <= 1025
+        if tuned:
+            bm,bn,bk,waves,stages = tiles["eight" if t < 1024 else "m128k"]
         grid = (triton.cdiv(t,bm)*(1024//bn),8)
         args = (q,w,z,xs,s,t,bm,bn,bk,True)
-        if cp8_r6.enabled:
+        if active:
             cp8_r6.fast(r1.grouped_mm,grid,args,5,num_warps=waves,num_stages=stages)
-            cp8_r6.hits.append("grouped")
+            cp8_r6.hits.append("grouped_tuned" if tuned else "grouped")
         else:
             r1.grouped_mm[grid](*args,num_warps=waves,num_stages=stages)
         if os.getenv("CP8_R6_TILES") and t >= 512:
@@ -114,7 +118,7 @@ def output(x, weight, angular, bucket, padded, replay):
             return replay.FusedProjectionInput(*per_token_quant_int8(z), x.dtype)
         y = torch.empty_like(z,dtype=torch.int8)
         scale = torch.empty((t,1), device=x.device, dtype=torch.float32)
-        if cp8_r6.enabled:
+        if active:
             cp8_r6.fast(r1.requant_bf16,(t,),(z,y,scale),3,num_warps=8,num_stages=1,enable_fp_fusion=False)
             cp8_r6.hits.append("requant")
         else:

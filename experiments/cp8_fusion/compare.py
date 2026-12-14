@@ -43,11 +43,17 @@ def compare(folder, first):
                for a, z in zip(r['records'], row))
     allrows = [x for r, row in zip(ranks, rows) for x in r['records'] + row]
     extra = {}
-    if candidate == 'r6':
+    if candidate in ('r6','r6final'):
         assert parent == 'r5'
         paths = {tuple(x['r6_hits']) for row in rows for x in row}
-        assert len(paths)==1 and all(paths), (case,paths)
-        extra['r6_paths'] = '+'.join(paths.pop())
+        t = rows[0][0]['shape'][0]
+        expect = candidate=='r6' or t<=16 or 512<=t<=1025
+        assert len(paths)==1 and all(paths)==expect, (case,paths)
+        extra['r6_paths'] = '+'.join(paths.pop()) or 'r5'
+        if candidate=='r6final' and expect:
+            wanted = ('qa_hip4+qb_cached+grouped' if t<=16 else
+                      'expand128+grouped_tuned'+('+requant' if t>=1024 else ''))
+            assert extra['r6_paths']==wanted, (case,extra['r6_paths'])
         for field in ('packed','topk_hits','pipe_tiles','score_hits','csa_pack'):
             values = {x[field] for x in allrows}
             assert len(values)==1, (case,field)

@@ -8,6 +8,8 @@ from cp8_r2 import measure
 seen = set()
 launch = None
 enabled = False
+final = False
+tuned = os.getenv("CP8_R6_TUNED") == "1"
 hits = []
 screening = os.getenv("CP8_R6_SCREEN")
 cache = {}
@@ -107,12 +109,15 @@ def install():
             return parent()
         if enabled:
             import cp8_fusion
-            if t <= 16 and name in ('qa','qb'):
+            if (tuned or final) and 1 <= t <= 16 and name == 'qa':
+                result = small(a,b.t(),scale_a,scale_b,4,1)
+                backend = "hip4"
+            elif 1 <= t <= 16 and name in ('qa','qb'):
                 result = torch.empty((t,n),device=a.device,dtype=out_dtype)
                 args = (a,b,scale_a,scale_b,result,t,n,k,32,128,64,0,1)
                 fast(cp8_tune.linear,(n//128,),args,5,num_warps=4,num_stages=2)
                 backend = "cached"
-            elif t >= 2048 and name in ('qa','ob'):
+            elif not final and t >= 2048 and name in ('qa','ob'):
                 result = ops.blaslt_scaled_mm(a,b.t(),scale_a,scale_b,out_dtype,None)
                 backend = "lt"
             else:
