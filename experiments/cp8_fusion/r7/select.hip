@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+#include <hip/hip_runtime.h>
+#include <cstdint>
+
+static __device__ __forceinline__ unsigned key(float x) {
+    unsigned u=__float_as_uint(x==0.0f ? 0.0f : x);
+    return u^((u>>31)?~0u:0x80000000u);
+}
+
+// Exact 512-set. Decline ambiguous cutoff ties instead of imposing a new order.
+__global__ __launch_bounds__(256) void select512(const float* values, const int* ids,
+                                        const int* lengths, int* out, int* status, int cap) {
+    int r=blockIdx.x, t=threadIdx.x;
+    int len=lengths[r];
+    if (len<512 || len>cap) {
+        if (!t) atomicOr(status,16);
+        return;
+    }
+    size_t base=size_t(r)*cap;
+    __shared__ unsigned hist[256], prefix, left, count;
+    if (!t) { prefix=0; left=512; count=0; }
+    __syncthreads();
+    #pragma unroll
+    for (int pass=0;pass<4;++pass) {
+        unsigned higher=pass==0 ? 0u : (~0u<<(32-8*pass));
+        int shift=24-8*pass;
+        hist[t]=0;
+        unsigned p=prefix, rem=left;
+        __syncthreads();
+        for (int j=t;j<len;j+=256) {
+            unsigned v=key(values[base+j]);
+            if ((v&higher)==p)
+                atomicAdd(hist+((v>>shift)&255),1u);
+        }
+        __syncthreads();
+        if (t<64) {
+            // Disjoint buckets, descending unsigned order.
+            int hi=255-4*t;
+            unsigned sum=hist[hi]+hist[hi-1]+hist[hi-2]+hist[hi-3];
+            unsigned scan=sum;
+            #pragma unroll
+            for (int s=1;s<64;s*=2) {
+                unsigned y=__shfl_up(scan,s);
+                if (t>=s) scan+=y;
+            }
+            if (scan>=rem && scan-sum<rem) {
+                rem-=scan-sum;
+                #pragma unroll
+                for (int u=0;u<4;++u) {
+                    unsigned c=hist[hi-u];
+                    if (c>=rem) {
+                        prefix=p|(unsigned(hi-u)<<shift);
+                        left=rem;
+                        if (pass==3 && rem!=c) atomicOr(status,8);
+                        break;
+                    }
+                    rem-=c;
+                }
+            }
+        }
+        __syncthreads();
+    }
+    for (int j=t;j<len;j+=256) {
+        if (key(values[base+j])>=prefix) {
+            unsigned idx=atomicAdd(&count,1u);
+            if (idx<512) out[r*512+idx]=ids[base+j];
+        }
+    }
+    __syncthreads();
+    if (!t && count!=512) atomicOr(status,8);
+    return;
+}
+
+extern "C" int r7_select(const float* v,const int* ids,const int* counts,
+                         int* out,int* status,int rows,int cap,hipStream_t s) {
+    if (rows<=0 || cap<512) return -1;
+    select512<<<rows,256,0,s>>>(v,ids,counts,out,status,cap);
+    return hipGetLastError();
+}

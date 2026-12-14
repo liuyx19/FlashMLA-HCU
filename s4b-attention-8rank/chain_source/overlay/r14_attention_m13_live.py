@@ -153,6 +153,20 @@ def transform(source):
             if _pipe is not None:
                 score_scratch = _pipe.next()
 ''')
+    import os
+    if os.getenv("CP8_R7_COMPACT"):
+        anchor = "            logits = "
+        assert body.count(anchor) == 1
+        body = body.replace(anchor,'''            import cp8_r7
+            if (cp8_r7.enabled and topk == 512 and publish is None and consume is None
+                    and candidate_blocks is None and not indexer.uses_candidates
+                    and not indexer.is_candidate_source and len(q_lens_cpu)==1
+                    and cp8_r7.publish(q[rows],kv,weights[rows],ks[rows],ke[rows],
+                        compress_lens[rows],width,k_slots,page_indices[rows,:topk],
+                        raw_indices[rows,:topk] if raw_indices is not None else None,
+                        topk_transform_ragged_v2,dsv41_ragged_topk_postprocess)):
+                continue
+'''+anchor,1)
     start = body.index('            selected = torch.empty(')
     stop = body.index(block)
     import textwrap

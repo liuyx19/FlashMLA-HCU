@@ -373,13 +373,28 @@ struct QHeadIssuer {
     }
 };
 
+#ifdef R7_COMPACT
+struct Compact {
+    const float *limit;
+    int *ids;
+    int *counts;
+    int *invalid;
+    int capacity;
+    int prefix;
+};
+#endif
+
 template <bool MTail, bool NTail>
 __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
     const bf16_t* __restrict__ q, const uint8_t* __restrict__ k_payload,
     const int32_t* __restrict__ k_scale, const float* __restrict__ weights,
     const int32_t* __restrict__ ks, const int32_t* __restrict__ ke,
     float* __restrict__ out, int num_q_tokens, int num_k_tokens,
-    int num_heads, int out_width, int q_splits, bool contiguous, int group_k) {
+    int num_heads, int out_width, int q_splits, bool contiguous, int group_k
+#ifdef R7_COMPACT
+    , Compact compact
+#endif
+    ) {
 #if defined(__gfx936__) || defined(__gfx938__)
     constexpr int BM = Tile32x128::M;
     constexpr int BN = Tile32x128::N;
@@ -404,12 +419,16 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
     __shared__ SharedLds shared_lds;
     auto& k_lds = shared_lds.k;
     auto& q_lds = shared_lds.q;
-    const int k_tiles = (num_k_tokens + BN - 1) / BN;
+    int skip = 0;
+#ifdef R7_COMPACT
+    skip = compact.prefix;
+#endif
+    const int k_tiles = (num_k_tokens - skip + BN - 1) / BN;
     const int group = group_k ? group_k : k_tiles;
     const int first_k = blockIdx.x / (group * q_splits) * group;
     const int valid_k = min(group, k_tiles - first_k);
     const int slot = blockIdx.x - first_k * q_splits;
-    const int tile_n = (first_k + slot % valid_k) * BN;
+    const int tile_n = skip + (first_k + slot % valid_k) * BN;
     const int q_shard = slot / valid_k;
     const int wave = threadIdx.x / 64;
     const int lane = threadIdx.x % 64;
@@ -611,6 +630,27 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
                 const int abs_col = tile_n + (nu / (NTiles / 2)) * Tile32x128::KHalfN +
                                     n_block + (nu % (NTiles / 2)) * 16 + (lane / 16) * 4;
                 const int local_col = abs_col - start;
+#ifdef R7_COMPACT
+                const float bound = compact.limit[row];
+                #pragma unroll
+                for (int j=0; j<4; ++j) {
+                    const int col = abs_col+j;
+                    if (col>=start && col<end && col<num_k_tokens) {
+                        float value = scores[j];
+                        if (!isfinite(value)) atomicOr(compact.invalid, 1);
+                        if (value >= bound) {
+                            int i = atomicAdd(compact.counts+row, 1);
+                            if (i<compact.capacity) {
+                                int index = row*compact.capacity+i;
+                                out[index] = value;
+                                compact.ids[index] = col;
+                            } else if (i == compact.capacity) {
+                                atomicOr(compact.invalid, 2);
+                            }
+                        }
+                    }
+                }
+#else
                 if (abs_col >= start && abs_col + 3 < end && local_col + 3 < out_width &&
                     (local_col & 3) == 0) {
                     *reinterpret_cast<floatx4*>(out + static_cast<size_t>(row) * out_width +
@@ -624,6 +664,7 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
                             out[static_cast<size_t>(row) * out_width + local] = scores[j];
                     }
                 }
+#endif
             }
         }
         // The next Q tile can overwrite stage 0, regardless of
@@ -670,6 +711,9 @@ __global__ __launch_bounds__(256) void fill_unwritten_logits_kernel(
 }
 
 } // anonymous namespace
+#ifdef R7_COMPACT
+#include "compact.inc"
+#else
 extern "C" __attribute__((visibility("default")))
 int dg_hist_score(const void* q,const void* k,const void* sf,const void* w,const void* ks,const void* ke,
                   void* out,int rows,int keys,int width,int splits,int contiguous,void* raw_stream) {
@@ -687,4 +731,5 @@ int dg_hist_score(const void* q,const void* k,const void* sf,const void* w,const
     else{SCORE(false,false);}
     return hipGetLastError();
 }
+#endif
 } // namespace

@@ -15,7 +15,10 @@ def inspect(lib):
     name = lib.stem
     base = out / name
     digest = hashlib.sha256(lib.read_bytes()).hexdigest()
-    subprocess.run([llvm/"llvm-objcopy", "--dump-section", f".hip_fatbin={base}.fatbin",lib],check=True)
+    # With no output operand objcopy rewrites the input ELF, even for a dump.
+    subprocess.run([llvm/"llvm-objcopy", "--dump-section", f".hip_fatbin={base}.fatbin",
+                    lib, f"{base}.copy"],check=True)
+    assert hashlib.sha256(lib.read_bytes()).hexdigest()==digest,lib
     subprocess.run([llvm/"clang-offload-bundler","--type=o",f"--input={base}.fatbin",
                     f"--output={base}.hsaco","--targets=hipv4-amdgcn-amd-amdhsa--gfx936",
                     "--unbundle"],check=True)

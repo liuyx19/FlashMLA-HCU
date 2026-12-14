@@ -30,3 +30,32 @@ sbatch experiments/cp8_fusion/r7/smoke.sbatch
 env CP8_VARIANT=r7 CP8_R7_SCREEN=proj CP8_CASES=length-32768-v6/layer0,length-16384-v6/layer0,length-16385-v6/layer0,length-130000-v6/layer0,length-260000-v6/layer0 WARM=1 REPS=1 sbatch --time=00:12:00 experiments/cp8_fusion/run.sbatch
 python3 experiments/cp8_fusion/r7/isa.py ../replay-bundle/repo/runtime/standalone/dg-three/score.so build/libr7_linear.so build/libr7_static.so build/libr7_pair.so build/libr7_proj.so
 ```
+
+## C. Score 写回和 Top-K 联合筛选
+
+在有效列从零开始的分块，先用原库算前 16384 列，按 FP32 排序键的高两字节查找包含第 512 名的桶，桶下界不大于全局第 512 大值。保留达到下界的所有 FP32 值和原位置，后续 K 块在写回前筛选，用计数器预留输出。单卡试验把容量设为原宽度的 1/8，最终取 513 项检测边界同分。非零起点、前缀不足、非有限值、溢出和边界同分都报告不可用，必须退回密集实现。该实验未默认接入八卡路径。
+
+- 1424105 初测，1424117 增加逐段耗时。三个大形状的已存值均与原始得分逐位一致，候选数量与稠密阈值检查一致。64×4096 人工溢出、短行、全同分均被拒绝。
+- 1024×262144 的 R6 Score 加 M19 为 11.071 ms，压缩版为 21.197 ms。前缀 0.588 ms、分配与筛选写回 18.470 ms、最终 Top-K 1.963 ms、检查及还原约 0.200 ms。各段独立取中位数。2048×131072 为 9.987 对 20.235 ms。4096×65536 出现同分，19.414 ms 尚未含密集回退。
+- 在相同输入上，未压缩的 linear 和 static 约 19.1 ms，pair 约 20.4 ms，R6 约 7.6 至 8.4 ms。反汇编显示原版 wave w 写入时 m0 叠加 w 左移 17 位，读取按 1 KiB 区间循环偏移 16w 个 BF16 元素。rot、rotpair、rotcompact 恢复该映射做对照。
+- 1424129 用 cProfile 记录 R6 主机调用，排除在配对计时外。
+
+```bash
+bash experiments/cp8_fusion/r7/build.sh compact rot rotpair rotcompact
+env R7_TEST=compact sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env CP8_VARIANT=r6final CP8_R7_CPU=1 CP8_CASES=length-32768-v6/layer0,length-524288-v6/layer2,length-131072-v6/layer3,length-32769-v6/layer24,length-4096-v6/layer0,length-4099-v6/layer2 WARM=4 REPS=1 sbatch --time=00:10:00 experiments/cp8_fusion/run.sbatch
+```
+
+## D. 恢复 LDS 旋转与精确基数选择
+
+- 单卡 1424152 旋转版 Score 的三组耗时依次为 8.410、7.671、7.586 ms，逐位一致。双头版为 11.750、10.325、9.884 ms，减少同步未抵消资源代价。压缩后调用 Torch 排序的总时间为 11.120、10.744、11.314 ms。
+- 单卡 1424195 使用四次 8 位基数筛选。每个 CTA 处理一行，选中第 512 个值所在桶并保留跨越边界同分的拒绝标记。最长两组 Score 加 Top-K 对比原库加 M19 为 11.029 → 9.255、9.984 → 9.312 ms。第三组有边界同分，不计入有效加速。分别对所有候选值、阈值计数、接受时 Top-K 索引集合核对。另测零、重复值及长度 511、512、513、1024、1025。候选缓冲含值和列号，单卡上限按 n/8 分配。原框架 scratch 仍可存在，无法据此声称峰值分配减少。
+- R7 首次提取反汇编时 llvm-objcopy 未指定输出 ELF，导致包内 standalone 的 score.so 文件哈希改变，1423948 在验证时中止。已将受影响文件备份到 build/r7-isa/score-rewritten.so，使用 runtime/dg-three/score.so 原副本恢复，原清单 15 项验证通过，SHA256 为 96ba60b87aeb467d0ff7be73b9c525f4e5a93eb2a298fb4f5953c7e2dcd161e3，与 R6 作业 1423517 一致。未改清单和验证器。提取脚本改为显式输出并检查输入哈希。1424172 为替代测量。运行包恢复前单卡数据限作诊断，1424195 已用恢复后的原库重验。
+- 1424223 为长 L2 首轮八卡整链配对。候选仅对无候选掩码、单请求且不发布/消费块的两个已验证形状尝试。额外检查起点、长度与 ke，以及索引输出。任何不满足条件的分块沿用 R6。首轮预热对接受分块重算稠密 FP32、Top-K 多重集、页号和原始列号。
+
+```bash
+env R7_TEST=compact R7_COMPACT=rotcompact CP8_R7_LIBS=rot,rotpair sbatch experiments/cp8_fusion/r7/smoke.sbatch
+bash experiments/cp8_fusion/r7/build.sh select
+env R7_HIP_SELECT=1 R7_TEST=compact R7_COMPACT=rotcompact CP8_R7_LIBS=rot,rotpair sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-131072-v6/layer2 CP8_FIRST_WARM=12 WARM=4 REPS=9 sbatch --time=00:15:00 experiments/cp8_fusion/run.sbatch
+```

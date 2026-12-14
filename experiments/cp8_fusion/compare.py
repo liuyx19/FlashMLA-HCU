@@ -129,6 +129,9 @@ def main():
               'unequal',sum(r['unequal_pairs'] for r in sub),
               'state',sum(r['base_state_fail'] for r in sub),sum(r['optimized_state_fail'] for r in sub))
     if args.csv:
+        if data and data[0]['candidate']=='r7':
+            for folder in args.folders:
+                assert not list(folder.glob('*.prof')), 'diagnostic profile in timing input'
         args.csv.parent.mkdir(parents=True,exist_ok=True)
         with args.csv.open('w',newline='') as f:
             writer = csv.DictWriter(f,fieldnames=data[0].keys(),lineterminator='\n')

@@ -12,7 +12,12 @@ for spec in "$@"; do
         linear) ;;
         static) flags=(-DR7_STATIC=1) ;;
         pair) flags=(-DR7_HEAD_PAIR=1) ;;
+        compact) flags=(-DR7_COMPACT=1) ;;
+        rot) flags=(-DR7_ROTATE=1) ;;
+        rotpair) flags=(-DR7_ROTATE=1 -DR7_HEAD_PAIR=1) ;;
+        rotcompact) flags=(-DR7_ROTATE=1 -DR7_COMPACT=1) ;;
         proj) src="$dir/proj.hip" ;;
+        select) src="$dir/select.hip" ;;
         *) echo "unknown build $spec" >&2; exit 2 ;;
     esac
     "$ROCM_PATH/bin/hipcc" -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared \

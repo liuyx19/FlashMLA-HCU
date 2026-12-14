@@ -8,4 +8,8 @@
 #SBATCH --output=build/cp8-%j.log
 set -eo pipefail
 source ../../../experiments/flashmla8rank_baseline/native_env.sh
-python -u experiments/cp8_fusion/r7/smoke.py
+case "${R7_TEST:-smoke}" in
+    smoke) python -u experiments/cp8_fusion/r7/smoke.py ;;
+    compact) python -u experiments/cp8_fusion/r7/test_compact.py ;;
+    *) exit 2 ;;
+esac

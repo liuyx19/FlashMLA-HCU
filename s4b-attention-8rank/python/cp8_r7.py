@@ -34,7 +34,10 @@ def library(name, symbol, ptrs, ints):
     return fn
 
 
-def install(scores):
+def install(scores,dg,spec):
+    global prefix_score
+    if options.get("CP8_R7_COMPACT"):
+        prefix_score=dg.function(spec["dir"]+"/score.so",spec["hash"]["score.so"],"dg_hist_score")
     previous = scores.compute_score
 
     def score(native, scratch, q, kv, weights, start, stop, width, **kw):
@@ -155,4 +158,60 @@ def projection(kind, args, reference):
     if cp8_fusion.audit and not torch.equal(out.view(torch.int16),ref.view(torch.int16)):
         raise ValueError(("R7 projection mismatch",kind,t,cfg))
     hits.append(kind+"_"+cfg)
+    return True
+
+
+def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
+    import cp8_fusion
+    import cp8_compact
+    m,n=len(q),len(kv[0])
+    if ((m,n,width) not in cp8_r5.plans or n not in (131072,262144)
+            or q.shape[1:]!=(32,128) or kv[0].shape!=(n,64) or kv[1].shape!=(n,)
+            or q.dtype!=torch.bfloat16 or kv[0].dtype not in (torch.int8,torch.uint8)
+            or kv[1].dtype!=torch.int32 or weights.dtype!=torch.float32
+            or weights.shape!=(m,32) or pages.shape!=(m,512) or slots.ndim!=1
+            or slots.numel()<n or any(x.dtype!=torch.int32 or x.shape!=(m,) for x in (ks,ke,lengths))
+            or not all(x.is_contiguous() and x.device==q.device for x in (q,*kv,weights,ks,ke,lengths))
+            or torch.cuda.is_current_stream_capturing()):
+        return False
+    splits,mode=cp8_r5.plans[(m,n,width)]
+    result=cp8_compact.select(q,*kv,weights,ks,ke,prefix_score,
+          library("rotcompact","r7_compact",12,6),splits,mode,16384,n//8,
+          diagnostic=cp8_fusion.audit,selector=library("select","r7_select",5,2),
+          lengths=lengths)
+    chosen,reason=result[:2]
+    if reason:
+        hits.append(f"dense_fallback_{reason}")
+        return False
+    positions=chosen.sort(1).values
+    remapped=slots[positions.long()]
+    if cp8_fusion.audit:
+        from r14_attention_m13_live import select as baseline_select
+        counts,values,ids,limit=result[2:]
+        dense=torch.empty((m,n),device=q.device,dtype=torch.float32)
+        rc=prefix_score(*[x.data_ptr() for x in (q,*kv,weights,ks,ke,dense)],m,n,n,
+                        splits,mode,torch.cuda.current_stream(q.device).cuda_stream)
+        if rc:
+            raise RuntimeError(("R7 dense reference",rc))
+        # Check in strips to bound peak scratch during the audit.
+        for lo in range(0,m,64):
+            band=slice(lo,lo+64)
+            valid=torch.arange(n//8,device=q.device)[None,:]<counts[band,None]
+            ref=dense[band].gather(1,ids[band].masked_fill(~valid,0).long())
+            if (not torch.equal(ref[valid].view(torch.int32),values[band][valid].view(torch.int32))
+                    or not torch.equal((dense[band]>=limit[band,None]).sum(1),counts[band].long())):
+                raise ValueError("R7 score filter mismatch")
+        selection=torch.empty_like(positions)
+        baseline_select(native,dense,lengths,ks,selection,False)
+        expected=torch.empty_like(pages)
+        logical=torch.empty_like(raw) if raw is not None else None
+        post(dense,selection,ks,slots,expected,logical,False)
+        if not torch.equal(selection.sort(1).values,positions):
+            raise ValueError("R7 TopK multiset mismatch")
+        if not torch.equal(expected,remapped) or (raw is not None and not torch.equal(logical,positions)):
+            raise ValueError("R7 compact page publication mismatch")
+    pages.copy_(remapped)
+    if raw is not None:
+        raw.copy_(positions)
+    hits.append("compact")
     return True

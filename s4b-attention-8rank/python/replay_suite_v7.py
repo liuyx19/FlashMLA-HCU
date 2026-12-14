@@ -165,7 +165,7 @@ if os.getenv('CP8_R6_SCREEN') or {'r6','r6final','r7'}.intersection(variants):
  cp8_r6.install()
 import cp8_r7
 if 'r7' in variants:
- cp8_r7.install(scores)
+ cp8_r7.install(scores,dg,plan["three"])
 if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
  parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
 if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5','r6final') or not args.warmup):
@@ -225,7 +225,12 @@ try:
     cp8_r3.profile(state['layer'],state['backend'],flash,scores)
    start.record();wall=time.perf_counter()
    with torch.inference_mode(),forward_context(ForwardContext(state['backend'])):
-    if os.getenv('CP8_TRACE') and i==args.warmup:
+    if os.getenv('CP8_R7_CPU') and i==args.warmup:
+     import cProfile
+     host_prof=cProfile.Profile()
+     result=host_prof.runcall(attention_chain.run,state)
+     host_prof.dump_stats(str(outdir/(case_name.replace('/','-')+'-'+label+'-rank%d.prof'%rank)))
+    elif os.getenv('CP8_TRACE') and i==args.warmup:
      from cp8_trace import trace
      result=trace(attention_chain.run,state,outdir,case_name,rank)
     else:
