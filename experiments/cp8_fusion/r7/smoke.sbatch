@@ -14,6 +14,7 @@ case "${R7_TEST:-smoke}" in
     proj) python -u experiments/cp8_fusion/r7/bench_proj.py ;;
     wire) python -u experiments/cp8_fusion/r7/test_wire.py ;;
     cache) python -u experiments/cp8_fusion/r7/cache.py ;;
+    dense) python -u experiments/cp8_fusion/r7/test_dense.py ;;
     edges)
         python -u experiments/cp8_fusion/r7/test_wire.py
         python -u experiments/cp8_fusion/r7/test_compact.py

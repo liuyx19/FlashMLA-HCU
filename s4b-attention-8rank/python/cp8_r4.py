@@ -100,6 +100,21 @@ def flash_to_woa(fn, spec, values, audit):
         pack(handle,q,xs,angular_input,4096,len(handle))
         diff = [int((a!=b).sum()) for a,b in
                 ((q,ints),(xs,scales),(maximum,mx),(normalizer,lse))]
+        checks=int(os.getenv("CP8_R7_STRESS","0"))
+        if not csa and checks:
+            for run in range(checks):
+                bf,mm,ll=fn(spec,values)
+                ref_i,ref_s=torch.empty_like(q),torch.empty_like(xs)
+                pack(bf,ref_i,ref_s,angular_input,4096,len(bf))
+                again_i,again_s,again_m,again_l=packed(values,angular_input)
+                mismatch=[int((a!=b).sum()) for a,b in (
+                    (bf,handle),(q,ref_i),(xs,ref_s),(ints,again_i),(scales,again_s),
+                    (again_i,ref_i),(again_s,ref_s),(again_m,mm),(again_l,ll))]
+                if any(diff) or any(mismatch):
+                    bad=(again_i!=ref_i).reshape(len(q),8,4096).sum(2)
+                    raise ValueError(("R7 SWA repeat",run,diff,mismatch,
+                                      bad.nonzero()[:12].tolist(),(xs!=scales).nonzero()[:12].tolist()))
+            print(f"R7_STRESS {torch.distributed.get_rank()} {len(q)} {checks}",flush=True)
         if any(diff):
             raise ValueError(("FlashMLA to WoA mismatch",diff))
     prepared = (handle.data_ptr(),ints,scales)

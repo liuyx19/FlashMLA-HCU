@@ -147,3 +147,22 @@ env R7_TEST=proj R7_PROJ_LIB=dw sbatch experiments/cp8_fusion/r7/smoke.sbatch
 python3 experiments/cp8_fusion/r7/screen.py --projection build/cp8-1424755.log build/cp8-1424761.log --csv docs/results/cp8-r7-proj128.csv
 env CP8_PAIR=r6final,r7 CP8_R7_PAGES=1 CP8_R7_META=1 CP8_R7_GEOMETRY=1 CP8_R7_STATE=1 CP8_R7_ROWS=1 CP8_CASES=length-32769-v6/layer24,length-4096-v6/layer24,length-524288-v6/layer24,length-4099-v6/layer2,length-32768-v6/layer2,length-32769-v6/layer3,length-131072-v6/layer3,length-4096-v6/layer0 CP8_FIRST_WARM=1 WARM=1 REPS=1 sbatch --time=00:12:00 experiments/cp8_fusion/run.sbatch
 ```
+
+## J. 页号写回、寄存器选择和压力诊断
+
+- [1424851](cp8-r7-publish.csv) 在 512 个线程内用 wave 内 shuffle 和跨 wave LDS 双调 排序，写出页号和可选原始索引，消去排序输出与 int64 转换。长 L2 三例 129.703 → 120.786 ms，27/27 轮更快，576 个块全部命中，包含压缩和末行修复的总收益。无整块回退。
+- 1424892 与 1424925 单卡验证每页计数、静态列表、两种槽位类型和非连续输出。寄存器基数选择和 M19 及 Torch 比较。对 4096 行、8192/16384/32768 列，512 线程 0.413/0.800/1.716 ms，M19 0.724/1.169/2.011 ms。65536 列 1024 线程 6.791 对 2.246 ms，[私有段](cp8-r7-isa-additional.csv) 120 字节，不选。1424928 为中等宽度真实八卡试验，短行与同分行走原选择器。
+- B 组 1424800 的分片 0（1424809）在 260000 L0 的 R7 首次校验中断，rank 2 的 FlashMLA 到 WoA 有 5424 个 INT8 元素、1 个尺度不同，最大值与归一化均相同。失败分片不计入性能，1424905 为完整分片重测。另有保留缓存的 1424803。对齐假设没有定论。1424879 和 1424880 分别用 256 字节对齐、原有连续布局，在 260000、130000、32768 L0 做压力复测。每组两版各 8 卡，3 例各 32 次同输入调用，共 3072 次，比较原算子输出、重复打包和融合打包，未复现上述异常。所有正式组继续使用原始逐位校验。
+
+```bash
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:45:00 --array=0-7 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_KEEP_CACHE=1 CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:45:00 --array=0-7 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:45:00 --array=0 experiments/cp8_fusion/run.sbatch
+bash experiments/cp8_fusion/r7/build.sh publish dense
+env CP8_PAIR=r6final,r7 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_PUBLISH=1 CP8_R7_ROWS=1 CP8_R7_STATE=1 CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-260000-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:22:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_STRESS=32 CP8_CASES=length-260000-v6/layer0,length-130000-v6/layer0,length-32768-v6/layer0 WARM=1 REPS=2 sbatch --time=00:16:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_ALIGN=1 CP8_R7_STRESS=32 CP8_CASES=length-260000-v6/layer0,length-130000-v6/layer0,length-32768-v6/layer0 WARM=1 REPS=2 sbatch --time=00:16:00 experiments/cp8_fusion/run.sbatch
+env R7_TEST=dense sbatch experiments/cp8_fusion/r7/smoke.sbatch
+env CP8_PAIR=r6final,r7 CP8_R7_DENSE=1 CP8_R7_STATE=1 CP8_R7_ROWS=1 CP8_CASES=length-32768-v6/layer2,length-65536-v6/layer2,length-16384-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:20:00 experiments/cp8_fusion/run.sbatch
+python3 experiments/cp8_fusion/r7/isa.py build/libr7_dense.so build/libr7_pages.so build/libr7_publish.so build/libr7_wide.so build/libr7_dw.so
+```

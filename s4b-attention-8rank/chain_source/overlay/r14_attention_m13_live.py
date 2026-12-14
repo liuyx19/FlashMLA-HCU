@@ -54,6 +54,11 @@ def gate(function,path,diagnostic):
 
 def select(native,scores,lengths,offsets,out,masked):
     import cp8_r4
+    if not masked and scores.shape[1] in (8192,16384,32768):
+        import cp8_r7
+        if (cp8_r7.enabled and cp8_r7.options.get("CP8_R7_DENSE")=="1"
+                and cp8_r7.resident(native,scores,lengths,offsets,out)):
+            return
     if cp8_r4.screen_topk and not masked:
         cp8_r4.screen(native,scores,lengths,offsets,out)
     if cp8_r4.mode in ("r4","r4topk") and not masked and cp8_r4.vector_topk(native,scores,lengths,offsets,out):

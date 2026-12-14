@@ -201,6 +201,59 @@ def projection(kind, args, reference):
     return True
 
 
+def resident(native,scores,lengths,offsets,out):
+    import cp8_fusion
+    m,n=scores.shape
+    if (n not in (8192,16384,32768) or m!=4096 or scores.dtype!=torch.float32
+            or not scores.is_cuda or not scores.is_contiguous() or out.shape!=(m,512)
+            or lengths.shape!=offsets.shape or lengths.shape!=(m,)
+            or not all(x.is_contiguous() and x.device==scores.device and x.dtype==torch.int32
+                       for x in (lengths,offsets,out))
+            or torch.cuda.is_current_stream_capturing()):
+        return False
+    status=torch.zeros(m+2,dtype=torch.int32,device=scores.device)
+    rc=library("dense","r7_dense",5,3)(
+        *[x.data_ptr() for x in (scores,lengths,offsets,out,status)],
+        m,n,512,torch.cuda.current_stream(scores.device).cuda_stream)
+    if rc:
+        raise RuntimeError(("R7 resident",rc))
+    reason,count=status[:2].tolist()
+    if reason:
+        if reason!=8 or not 0<count<=256:
+            hits.append(f"dense_fallback_resident_{reason}")
+            return False
+        rows=status[2:2+count]
+        subset=torch.empty((count,512),device=scores.device,dtype=torch.int32)
+        native(scores.index_select(0,rows),lengths.index_select(0,rows),
+               out_offsets=offsets.index_select(0,rows),out_indices=subset)
+        out.index_copy_(0,rows.long(),subset)
+        hits.append(f"resident_native_{count}")
+    if cp8_fusion.audit:
+        ref=torch.empty_like(out)
+        native(scores,lengths,out_offsets=offsets,out_indices=ref)
+        if not torch.equal(out.sort(1).values,ref.sort(1).values):
+            raise ValueError(("R7 resident TopK multiset",m,n))
+    hits.append("resident")
+    return True
+
+
+def publish_hip(chosen,slots,pages,raw):
+    if (not chosen.is_contiguous() or chosen.dtype!=torch.int32 or chosen.shape[1:]!=(512,)
+            or slots.device!=chosen.device or slots.ndim!=1 or not slots.is_contiguous()
+            or slots.dtype not in (torch.int32,torch.int64)
+            or any(x.dtype!=torch.int32 or x.device!=chosen.device or x.shape!=chosen.shape
+                   or x.stride(1)!=1 or x.stride(0)<512 for x in (pages,raw) if x is not None)):
+        return False
+    rc=library("publish","r7_publish",4,4)(
+        chosen.data_ptr(),slots.data_ptr(),pages.data_ptr(),raw.data_ptr() if raw is not None else None,
+        len(chosen),slots.element_size(),pages.stride(0),raw.stride(0) if raw is not None else 0,
+        torch.cuda.current_stream(chosen.device).cuda_stream)
+    if rc:
+        raise RuntimeError(("R7 publish",rc))
+    hits.append("publish_hip")
+    return True
+
+
 def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
     import cp8_fusion
     import cp8_compact
@@ -229,8 +282,10 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
     if reason:
         hits.append(f"dense_fallback_{reason}")
         return False
-    positions=chosen.sort(1).values
-    remapped=slots[positions.long()]
+    fused=options.get("CP8_R7_PUBLISH")=="1" and publish_hip(chosen,slots,pages,raw)
+    if not fused or cp8_fusion.audit:
+        positions=chosen.sort(1).values
+        remapped=slots[positions.long()]
     if cp8_fusion.audit:
         from r14_attention_m13_live import select as baseline_select
         counts,values,ids,limit=result[2:]
@@ -256,8 +311,11 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
             raise ValueError("R7 TopK multiset mismatch")
         if not torch.equal(expected,remapped) or (raw is not None and not torch.equal(logical,positions)):
             raise ValueError("R7 compact page publication mismatch")
-    pages.copy_(remapped)
-    if raw is not None:
-        raw.copy_(positions)
+        if fused and (not torch.equal(pages,expected) or (raw is not None and not torch.equal(logical,raw))):
+            raise ValueError("R7 HIP publication mismatch")
+    if not fused:
+        pages.copy_(remapped)
+        if raw is not None:
+            raw.copy_(positions)
     hits.append("compact")
     return True

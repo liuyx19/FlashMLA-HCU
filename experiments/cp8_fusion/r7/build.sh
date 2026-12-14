@@ -27,6 +27,8 @@ for spec in "$@"; do
         dw) src="$dir/proj.hip"; flags=(-DR7_DIRECT=1 -DR7_WIDE=1) ;;
         select) src="$dir/select.hip" ;;
         pages) src="$dir/pages.hip" ;;
+        publish) src="$dir/publish.hip" ;;
+        dense) src="$dir/dense.hip" ;;
         *) echo "unknown build $spec" >&2; exit 2 ;;
     esac
     "$ROCM_PATH/bin/hipcc" -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared \
