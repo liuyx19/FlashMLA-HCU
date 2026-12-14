@@ -257,3 +257,27 @@ env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=
 env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_R7_BAND=pool CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-260000-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --time=00:28:00 experiments/cp8_fusion/run.sbatch
 env CP8_PAIR=r6final,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_R7_KV=1 CP8_CASES=length-16385-v6/layer2,length-4099-v6/layer2,length-8193-v6/layer2,length-16384-v6/layer2 WARM=1 REPS=1 sbatch --time=00:15:00 experiments/cp8_fusion/run.sbatch
 ```
+
+## Q. 候选区与第 0 页双路核对
+
+- [1425824](cp8-r7-kv-pair.csv) 四个 L2 对照的计数与最小物理槽在 R6 和 R7 间完全相同。三例存在第 0 页状态差异的长度上，重映射与最终页号均未引用前 128 槽。
+- [1425724](cp8-r7-band-both.csv) 缩容加单流复用三例 129.090 → 116.885 ms，下降 9.45%。[1425730](cp8-r7-band-pool.csv) 保持容量并复用三例 128.959 → 116.277 ms，下降 9.83%。两组分别 576/576 分块命中，27/27 轮更快，两侧有效行峰值 0.046875，双方状态检查无失败。1425394 的同三例 128.347 → 118.558 ms，下降 7.63%。由于跨组节点不同，另在同一对照中直接比较两个 R7 版本。
+- 1425927 清缓存，1425930 保留缓存。两侧同一正式配置，实验侧额外复用 Score 前缀、候选分值和原始索引缓冲，新增持有量约 358、384、320 MiB。逐轮核对除 band 和 reuse_band 外的所有命中及 R6 调度一致。
+
+```bash
+python3 experiments/cp8_fusion/r7/kv.py ../replay-results/fusion-1425824 docs/results/cp8-r7-kv-pair.csv
+python3 experiments/cp8_fusion/r7/results.py 1425724 --details --csv docs/results/cp8-r7-band-both.csv
+python3 experiments/cp8_fusion/r7/results.py 1425730 --details --csv docs/results/cp8-r7-band-pool.csv
+env CP8_PAIR=r7control,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_R7_BAND=pool CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-260000-v6/layer2 CP8_FIRST_WARM=20 WARM=5 REPS=15 sbatch --time=00:28:00 experiments/cp8_fusion/run.sbatch
+env CP8_PAIR=r7control,r7 CP8_R7_STATE=1 CP8_R7_WIRE=1 CP8_R7_META=1 CP8_R7_REUSE=1 CP8_R7_COMPACT=1 CP8_R7_REPAIR=1 CP8_R7_LAZY=1 CP8_R7_TAILS=1 CP8_R7_ROWS=1 CP8_R7_PAGES=1 CP8_R7_PUBLISH=1 CP8_R7_QUANT=hip CP8_R7_SPLIT_LDS=1 CP8_R7_ARENA=1 CP8_R7_SPLIT_CSA=1 CP8_R7_BAND=pool CP8_CASES=length-524288-v6/layer2,length-262144-v6/layer2,length-260000-v6/layer2 CP8_FIRST_WARM=20 CP8_R7_KEEP_CACHE=1 WARM=5 REPS=15 sbatch --time=00:28:00 experiments/cp8_fusion/run.sbatch
+```
+
+## R. 终选
+
+- [1425927](cp8-r7-band-ab.csv) 逐轮清缓存，正式 R7 与额外复用候选区直接配对，120.464 → 117.413 ms，45/45 轮更快。[1425930](cp8-r7-band-ab-warm.csv) 保留缓存，110.986 → 111.038 ms，18/45 轮更快。两组均完整完成，共 1920 个分块全部命中。两侧有效行最大差异 0.046875，各组均无状态失败。第 0 轮预热先运行的一侧创建共享工作区，复核脚本单独验证第一次分配与第二侧的 8 个复用标记，后续轮数逐项核对。
+- 额外持有 320 至 384 MiB，只在逐轮清缓存的三例上有稳定收益。保留实验开关。选用 `9fa09a0` 的计算路径，`7b19b7a` 提供独立 `r7final` 入口与正式复算，后续候选区试验未进入配方。已完成全部提交作业。[主报告](cp8-r7.md) 保留三组完整八卡 64 例的独立统计、失败边界和调度条件。
+
+```bash
+python3 experiments/cp8_fusion/r7/results.py 1425927 --details --csv docs/results/cp8-r7-band-ab.csv
+python3 experiments/cp8_fusion/r7/results.py 1425930 --details --csv docs/results/cp8-r7-band-ab-warm.csv
+```

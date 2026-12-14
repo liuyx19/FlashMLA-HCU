@@ -83,6 +83,25 @@ L0 与 L3 合计贡献约 70% 的总节省。按每卡行数分组，1 至 16 �
 
 **KV 状态仍有差异。** 三组全部失败均在第 0 卡 L2 的 `state['kv'][2][0]` 第一页，长度 4099、8193 或 16385。R6 对照侧比 R7 多一次 16385，原始基线组和保留缓存组则为 R7 分别多一次和两次 16385。[关闭全部 R7 优化的双路对照](cp8-r7-null.csv) 两侧均 5/48 失败。[物理地址追踪](cp8-r7-kv.csv) 显示原实现把无效负写入地址映射至槽 0，三例每卡分别有 2050、4097、8193 个此类写入。跟踪到的重映射及最终页索引均未读首 128 槽。16384 对照没有写槽 0。证据符合未使用槽多次写入的解释，只覆盖所测路径。原始失败仍计入统计，未修改断言或误差容限以放行。
 
+[1425824 双路物理索引](cp8-r7-kv-pair.csv) 在同一节点对 R6、R7 各采集 4 例、8 卡。三个问题长度在两侧的写入槽 0 计数、重映射最小值和最终选择最小值均一致，八卡中无一引用前 128 个槽。16384 L2 的两侧最小槽均为 131968。该追踪检查了实际读取位置，未证明后续所有请求都不会读取第 0 页。
+
+## 继续优化的空间
+
+20% 目标对应 545.820 ms。以已测得的 598.466 ms 为起点，还需节省 52.646 ms。若只改 260000、262144、524288 三个 L2 算例，必须把它们现有的 118.558 ms 再压低 44.4%。[前缀与容量筛选](cp8-r7-bounds.csv) 中，最长形状的单卡合成输入由 9.274 降至 9.134 ms。65536 列最佳方案也仅比原路径快约 0.07 ms。前缀 8192 加 n/16 容量在四个形状上都触发容量保护。
+
+中间宽度的驻留选择内核在完整八卡[三例对照](cp8-r7-resident.csv)中让 50.389 ms 增至 52.875 ms，27 轮全慢。大尺寸手写投影、双头和三段预取也未能超过现有路径。以本次测量为依据，继续缩小候选区或加深同一流水难以单独补足 20% 挑战的差距。
+
+### 候选区复用
+
+在已完成三组 64 例验证之后，又试验了同一条流上复用前缀、候选 FP32 和列号缓冲。[缩小容量并复用](cp8-r7-band-both.csv) 与[只复用](cp8-r7-band-pool.csv) 分别相对各自节点的 R6 节省 9.45% 和 9.83%，仅包含 260000、262144、524288 三个 L2 算例。为区分节点差异，另用两组独立的同节点直接配对，比较正式 R7 和额外复用的 R7。
+
+|直接配对|正式 R7 ms|额外复用 ms|降幅|额外复用更快轮次|
+|---|---:|---:|---:|---:|
+|[1425927 逐轮清缓存](cp8-r7-band-ab.csv)|120.464|117.413|2.53%|45/45|
+|[1425930 保留缓存](cp8-r7-band-ab-warm.csv)|110.986|111.038|−0.05%|18/45|
+
+每组 15 次计时，各 960 个分块全部命中，双方有效行最大误差均为 0.046875，状态检查均通过。首轮预热由第一侧创建公共内部工作区，第二侧首次复用，单独核对这 8 个标记。其余轮次逐项核对除候选区外的公共路径。三例额外持有约 358、384、320 MiB。逐轮清缓存时共节省 3.051 ms，保留缓存时未见稳定收益，故 `r7final` 保留已通过三组完整测量的较小工作区配置。`CP8_R7_BAND=pool` 只留作独立实验，未将三例的快值代入正式总和。
+
 ## 复现和审计
 
 所有命令在 `FlashMLA-HCU/build/8rank-baseline/source` 执行。依赖现有 DTK 26.04、gfx936、固定 HYTLASS、回放包、运行环境、R6 的 libr6_small.so 以及 R4/R5 的 libcp8_pack.so、libcp8_csa.so、libcp8_replay.so。保留原始默认 FlashMLA 库。既有依赖的编译入口见 [R4](cp8-r4.md)、[R5](cp8-r5.md)、[R6](cp8-r6.md)。R7 的共享缓存仅供当前推理回放进程串行使用，未集成到多请求并发服务。
@@ -103,6 +122,8 @@ bash experiments/cp8_fusion/r7/final.sh warm
 python3 experiments/cp8_fusion/r7/verify.py
 python3 experiments/cp8_fusion/r7/stability.py docs/results/cp8-r7-{final,baseline,warm}.csv
 python3 experiments/cp8_fusion/r7/state.py ../replay-results/fusion-{1425404,1425405,1425406,1425407,1425408,1425409,1425410,1425394}
+python3 experiments/cp8_fusion/r7/kv.py ../replay-results/fusion-1425824 build/r7-kv-recheck.csv
+python3 experiments/cp8_fusion/r7/tail.py ../replay-results/fusion-1425710
 python3 experiments/cp8_fusion/r7/isa.py build/libcp8_pack.so build/libr7_split.so build/libr7_rotcompact.so build/libr7_tails.so build/libr7_quant.so
 ```
 

@@ -45,7 +45,7 @@ def compare(folder, first):
     extra = {}
     if candidate == 'r7':
         from collections import Counter
-        assert parent in ('baseline','r6final')
+        assert parent in ('baseline','r6final','r7control')
         assert not list(folder.glob('*.prof')), folder
         props=('flashmla_library_sha256','indexer_score_sha256','order_sha256',
                'r7_options','r7_libraries','pack_library_sha256')
@@ -65,7 +65,7 @@ def compare(folder, first):
                     assert ('persistent_state' in x)==(i in (0,len(records)-1))
                     assert x['gpu_event_ms']>0 and x['wall_ms']>0
                     assert x['shape']==rows[0][0]['shape']
-                    if x['variant']==parent:
+                    if x['variant']==parent and parent!='r7control':
                         assert not x['r7_hits']
                         if parent=='baseline':
                             assert not any(x[k] for k in (
@@ -73,6 +73,20 @@ def compare(folder, first):
                                 'r6_hits','packed','csa_pack','topk_hits')), (case,x)
                         if parent=='r6final':
                             assert x['r6_tuned'] and x['hits']==1,case
+            if parent=='r7control':
+                for control,trial in zip(rank['records'],rank['candidates'][candidate]):
+                    assert control['hits']==trial['hits']==1
+                    assert control['r6_hits']==trial['r6_hits']
+                    filtered=[h for h in trial['r7_hits'] if h!='reuse_band' and not h.startswith('band_')]
+                    if control['iteration']==0:
+                        # The first side creates the shared R7 workspaces in warmup 0.
+                        assert control['warm'] and not any(h.startswith('reuse_') for h in control['r7_hits'])
+                        assert {h for h in filtered if h.startswith('reuse_')}=={
+                            'reuse_query','reuse_pack','reuse_packscale','reuse_maximum',
+                            'reuse_lse','reuse_group','reuse_wo','reuse_woscale'}
+                        filtered=[h for h in filtered if not h.startswith('reuse_')]
+                    assert control['r7_hits']==filtered,(case,control['r7_hits'],filtered)
+                    assert 'band_'+rank['r7_options']['CP8_R7_BAND'] in trial['r7_hits']
         paths=Counter(h for row in rows for x in row if not x['warm'] for h in x['r7_hits'])
         extra['r7_paths']=json.dumps(paths,sort_keys=True,separators=(',',':'))
         extra['r7_options']=json.dumps(ranks[0]['r7_options'],sort_keys=True,separators=(',',':'))

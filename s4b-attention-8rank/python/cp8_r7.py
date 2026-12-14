@@ -19,11 +19,13 @@ build = Path(__file__).resolve().parents[2] / "build"
 workspace = {}
 used = set()
 reuse = False
+band_mode = None
 
 
 def begin(label):
-    global enabled, hits, reuse
-    enabled = label == "r7"
+    global enabled, hits, reuse, band_mode
+    enabled = label in ("r7","r7control")
+    band_mode = options.get("CP8_R7_BAND") if label=="r7" else None
     hits = []
     reuse = enabled and options.get("CP8_R7_REUSE") == "1"
     used.clear()
@@ -285,7 +287,7 @@ def publish(q,kv,weights,ks,ke,lengths,width,slots,pages,raw,native,post):
         from r14_attention_m19_live import launcher
         repair=launcher(1024,8192 if n==262144 else 4096)
     first,capacity,buffers=16384,n//8,None
-    band=options.get('CP8_R7_BAND')
+    band=band_mode
     if band in ('pool','narrow','both'):
         import cp8_r7_band
         first,capacity=cp8_r7_band.layout(n,band!='pool')

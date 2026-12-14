@@ -168,7 +168,9 @@ if 'r7' in variants:
  cp8_r7.install(scores,dg,plan["three"])
 if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
  parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
-if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5','r6final') or not args.warmup):
+if 'r7control' in variants and (variants!=['r7control','r7'] or not os.getenv('CP8_R7_BAND')):
+ parser.error('r7control is only for a paired R7 band experiment')
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5','r6final','r7control') or not args.warmup):
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
@@ -185,8 +187,8 @@ try:
    label=variants[(slot+i)%len(variants)]
    fusion.variant='r2paired' if label=='r2control' else label
    cp8_r7.begin(label)
-   cp8_r6.enabled=label in ('r6','r6final','r7')
-   cp8_r6.final=label in ('r6final','r7')
+   cp8_r6.enabled=label in ('r6','r6final','r7','r7control')
+   cp8_r6.final=label in ('r6final','r7','r7control')
    cp8_r6.hits=[]
    round5=label in ('r5','r5csa') or cp8_r6.enabled
    cp8_r5.enabled=label=='r5' or cp8_r6.enabled
