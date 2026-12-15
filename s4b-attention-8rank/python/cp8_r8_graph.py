@@ -5,7 +5,7 @@ import cp8_r8 as r8
 
 
 class Front:
-    def __init__(self,x,eps,indexed):
+    def __init__(self,x,eps,indexed,local):
         t=self.t=len(x)
         self.eps=eps
         self.stream=torch.cuda.current_stream(x.device).cuda_stream
@@ -15,7 +15,9 @@ class Front:
         self.s=x.new_empty((t,1),dtype=torch.float32)
         self.qkv=x.new_empty(t*1792)
         self.q=self.qkv[:t*1280].view(t,1280)
-        self.kv=self.qkv[t*1280:].view(t,512)
+        self.split_kv=self.qkv[t*1280:].view(t,512)
+        self.merged=x.new_empty((t,1792)) if local else None
+        self.kv=self.merged if local else self.split_kv
         self.y=x.new_empty((t,1280),dtype=torch.int8)
         self.sy=torch.empty_like(self.s)
         self.head=x.new_empty((t,64,512))
@@ -26,7 +28,7 @@ class Front:
         self.graph=None
         self.ptrs=(self.desc.data_ptr(),self.weight.data_ptr(),self.a.data_ptr(),self.s.data_ptr())
         self.bytes=sum(x.untyped_storage().nbytes() for x in
-                       (self.desc,self.weight,self.a,self.s,self.qkv,self.y,self.sy,self.head,self.index)
+                       (self.desc,self.weight,self.a,self.s,self.qkv,self.merged,self.y,self.sy,self.head,self.index)
                        if x is not None)
 
     def bind(self,x,wa,sa,wb,sb,wi,si,positions,freq,norm):
@@ -41,6 +43,9 @@ class Front:
         rc=self.proja(self.desc.data_ptr(),self.a.data_ptr(),self.s.data_ptr(),self.qkv.data_ptr(),self.t,s)
         if rc:
             raise RuntimeError(("indirect QA",rc))
+        if self.merged is not None:
+            # The non-CP KV writer consumes the original unsplit WqA projection.
+            torch.cat((self.q,self.split_kv),dim=1,out=self.merged)
         lightop.op.rms_norm_dynamic_per_token_quant_sglang(
             self.y,self.q,self.weight,self.sy,self.eps,None,True,-1.,None,None,True,None)
         rc=self.projb(self.desc.data_ptr(),self.y.data_ptr(),self.sy.data_ptr(),self.head.data_ptr(),
@@ -90,7 +95,8 @@ def start(layer,x,p,batch,q_out):
     from cp8_r8_index import operand
     import cp8_r7
     import cp8_fusion
-    if is_unified_kv_triton() or not dsa_use_prefill_cp(batch):
+    local=not dsa_use_prefill_cp(batch)
+    if is_unified_kv_triton() or (local and r8.options.get("CP8_R8_FRONT_LOCAL")!="1"):
         if r8.options.get("CP8_R8_FRONT_TRACE"):
             r8.hits.append("front_kv_layout")
         return None
@@ -108,12 +114,12 @@ def start(layer,x,p,batch,q_out):
         if r8.options.get("CP8_R8_FRONT_TRACE"):
             r8.hits.append("front_projection_layout")
         return None
-    key=(x.device,len(x),eps,op is not None,torch.cuda.current_stream().cuda_stream)
+    key=(x.device,len(x),eps,op is not None,local,torch.cuda.current_stream().cuda_stream)
     graph=programs.get(key)
     if graph is None:
-        graph=Front(x,eps,op is not None)
+        graph=Front(x,eps,op is not None,local)
         programs[key]=graph
-        for name in ("desc","weight","a","s","qkv","y","sy","head","index"):
+        for name in ("desc","weight","a","s","qkv","merged","y","sy","head","index"):
             tensor=getattr(graph,name)
             if tensor is not None:
                 cp8_r7.workspace[("r8_front",key,name)]=tensor
@@ -129,14 +135,20 @@ def start(layer,x,p,batch,q_out):
     else:
         graph.compute()
     r8.hits.append("front_"+mode)
+    if local:
+        r8.hits.append("front_local")
     if cp8_fusion.audit:
         r8.active=False
         try:
             ref=a(x)[0]
-            q,pair=layer._normalize_q_lora(ref[:,:1280].contiguous())
+            # A single row is contiguous even when sliced. The reference norm
+            # may update it in place, so keep the unnormalized QKV for audit.
+            q,pair=layer._normalize_q_lora(ref[:,:1280].clone(memory_format=torch.contiguous_format))
             head=layer._compute_q_b(pair,p,None)
-            comparisons=[(graph.kv,ref[:,1280:]),(graph.q,q),(graph.y,pair.q),
+            comparisons=[(graph.split_kv,ref[:,1280:]),(graph.q,q),(graph.y,pair.q),
                          (graph.sy,pair.scale),(graph.head,head)]
+            if local:
+                comparisons.append((graph.merged,ref))
             if op is not None:
                 comparisons.append((graph.index,op(q)[0]))
             for i,(raw,expected) in enumerate(comparisons):

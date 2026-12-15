@@ -17,6 +17,8 @@ case "$SLURM_ARRAY_TASK_ID" in
     2) export CP8_R8_RMS=1 ;;
     3) export CP8_R8_INDEX=tail ;;
     4) export CP8_R8_QA=joint CP8_R8_Q=hip CP8_R8_RMS=1 CP8_R8_INDEX=tail CP8_R8_OB=joint ;;
+    5) export CP8_R8_QA=joint ;;
+    6) export CP8_R8_Q=hip ;;
     *) exit 2 ;;
 esac
 unset SLURM_ARRAY_TASK_ID

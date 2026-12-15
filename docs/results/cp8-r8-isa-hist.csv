@@ -1,0 +1,10 @@
+lib,symbol,sha256,vgpr_count,sgpr_count,vgpr_spill_count,sgpr_spill_count,private_segment_fixed_size,group_segment_fixed_size,v_mmac,s_waitcnt,s_barrier,ds_read,ds_write,buffer_load,global_load
+libr7_select,_Z9select512ILb0EEvPKfPKiS3_PiS4_i,d257ccdeda3dfffaf7beca8e6d1f22335f79464f05e6df6d3b3e02b2b93b8f77,14,32,0,0,0,1036,0,71,14,14,9,0,6
+libr7_select,_Z9select512ILb1EEvPKfPKiS3_PiS4_i,d257ccdeda3dfffaf7beca8e6d1f22335f79464f05e6df6d3b3e02b2b93b8f77,14,32,0,0,0,1036,0,72,14,14,9,0,6
+libr8_bins4,_Z9select512ILb0EEvPKfPKiS3_PiS4_i,59f72ae9dffe09b9275d1d633fbbf79c3dd1d84bd7ba7d163decccd133c5a7a1,14,32,0,0,0,5132,0,74,15,15,11,0,6
+libr8_bins4,_Z9select512ILb1EEvPKfPKiS3_PiS4_i,59f72ae9dffe09b9275d1d633fbbf79c3dd1d84bd7ba7d163decccd133c5a7a1,14,32,0,0,0,5132,0,75,15,15,11,0,6
+libr8_bins8,_Z9select512ILb0EEvPKfPKiS3_PiS4_i,4f7de2d04944dfe4cc4de77d0d063bf581ea0488a3114b396708699a53d2380d,15,32,0,0,0,9228,0,74,15,16,12,0,6
+libr8_bins8,_Z9select512ILb1EEvPKfPKiS3_PiS4_i,4f7de2d04944dfe4cc4de77d0d063bf581ea0488a3114b396708699a53d2380d,15,32,0,0,0,9228,0,75,15,16,12,0,6
+libr8_append,_Z9select512ILb0EEvPKfPKiS3_PiS4_i,ff3380eeb6a4a4eada7ed66a6fe7cae9ec15afa89024c212726cd6b2acd2d308,17,32,0,0,0,1036,0,74,14,14,9,0,6
+libr8_append,_Z9select512ILb1EEvPKfPKiS3_PiS4_i,ff3380eeb6a4a4eada7ed66a6fe7cae9ec15afa89024c212726cd6b2acd2d308,17,32,0,0,0,1036,0,75,14,14,9,0,6
+libr8_finish4,_Z9select512ILb1EEvPKfPKiS3_PiS4_i7Mapping,12bc89f67a7bad08d2a07cc1aac3b29a9f466329d82db274dd8cb683ef232500,16,42,0,0,0,7180,0,168,30,24,19,0,10

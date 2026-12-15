@@ -15,6 +15,7 @@ for item in "$@"; do
     case "${item#dense_}" in
         tail) src="$dir/tail.hip"; flags=() ;;
         finish) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1) ;;
+        finish4) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1 -DR8_BINS=4) ;;
         bins4|bins8|bins16|bins4a|bins8a|bins16a|append)
             src=experiments/cp8_fusion/r7/select.hip; flags=()
             if [[ "$item" == bins* ]]; then
@@ -83,6 +84,16 @@ for item in "$@"; do
             python3 "$dir/weight_build.py" "$src" "$item"
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
             flags+=("-I$(dirname "$src")")
+            src="build/$item.hip" ;;
+        builtin_w|bnow_w|bfree_w|bfence_w|reuse_w|bprio_w|bstat_w)
+            python3 "$dir/mmac_build.py" "$src" "$item"
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
+            flags+=("-I$(dirname "$src")")
+            case "$item" in
+                bnow_w) flags+=(-DR8_NOW=1) ;;
+                bprio_w|bfree_w) flags+=(-DR8_NO_PRIO=1) ;;
+                bstat_w) flags+=(-DR7_STATIC=1) ;;
+            esac
             src="build/$item.hip" ;;
         refine_w|refine_w_tails|guard_w|guard_w_tails)
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)

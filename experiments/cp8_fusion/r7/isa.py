@@ -50,8 +50,12 @@ if __name__=="__main__":
         data=list(inspect(Path(arg)))
         assert data and any(r["s_waitcnt"] for r in data),arg
         if Path(arg).stem not in ("libr7_select","libr7_pages","libr7_publish","libr7_dense","libr7_quant",
-                                 "libr8_finish","libr8_sort","libr8_stable"):
+                                 "libr8_finish","libr8_finish4","libr8_sort","libr8_stable",
+                                 "libr8_bins4","libr8_bins8","libr8_bins16","libr8_bins4a",
+                                 "libr8_bins8a","libr8_bins16a","libr8_append"):
             assert any(r["v_mmac"] for r in data),arg
+        if Path(arg).stem.startswith(("libr8_bins","libr8_finish","libr8_append")):
+            assert all("select512" in r["symbol"] for r in data),arg
         print(arg,[(r["vgpr_count"],r["group_segment_fixed_size"],r["private_segment_fixed_size"],
                     r["v_mmac"],r["s_barrier"]) for r in data])
         rows.extend(data)

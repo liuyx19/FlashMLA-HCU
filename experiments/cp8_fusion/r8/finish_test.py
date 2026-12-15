@@ -1,12 +1,14 @@
 """Exact top-512, logical IDs and physical pages including non-contiguous strides."""
 import torch
+import sys
 from smoke import function, invoke
 from cp8_r2 import measure
 
 torch.manual_seed(91712)
 select=function("build/libr7_select.so","r7_track",5,2)
 publish=function("build/libr7_publish.so","r7_publish",4,4)
-fusion=function("build/libr8_finish.so","r8_finish",8,5)
+variant=sys.argv[1] if len(sys.argv)>1 else "finish"
+fusion=function(f"build/libr8_{variant}.so","r8_finish",8,5)
 for m,cap,count in ((16,1024,512),(512,4096,2072),(4096,8192,2112),
                     (4096,16384,4222),(4096,32768,8937)):
     def allocate(n,dtype=torch.int32):
