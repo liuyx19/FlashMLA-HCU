@@ -120,6 +120,11 @@ for item in "$@"; do
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
             flags+=("-DR8_STAGE=${item:5:1}")
             [[ "$item" == stage2f_w ]] && flags+=(-DR8_FENCE=1) ;;
+        wg4p_w|wg8p_w|wg4d_w|wg4r_w|wg8r_w)
+            python3 "$dir/group_build.py" "$src" "$item"
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
+            flags+=("-I$(dirname "$src")")
+            src="build/$item.hip" ;;
         wlds_w|wlfast_w|wcomb_w)
             python3 "$dir/weight_build.py" "$src" "$item"
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)

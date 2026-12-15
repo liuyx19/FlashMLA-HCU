@@ -265,3 +265,10 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 1428834 的 cProfile 显示 SWA 实际使用 dequantize_k_cache_paged_hcu。1431788 仍处于 PENDING 时已修改 deq.patch，改在原 backend 的 dequantize_k_cache_paged 入口消费。按相同布局和页长运行，核验张量和状态。
 - [1431981](cp8-r8-union.csv) 单卡 union，5 个宽度、连续与乱序页、两种 FP8 编码、3 种有效比例，60 组对应的 BF16 值逐位一致。宽度 262144、乱序页时，整区约 0.77 ms，按需 0.06 至 0.48 ms。1432023 在 page.patch 加 union.patch，build/r8union，C 加 READ、META、MAP、UNION 各为 1，使用额外计算换重叠，必须核验 extra_early 与 extra_consume。
 - 原预取 gather.hip 的有效槽位契约为 [0, page_size × pages)。越界分支现在将两个副本的值与尺度都置零并上报错误。保留之前作业使用的 libr8_gather.so，修订版编译为 checked_gather，单卡 gather checked 作业 1432022。
+
+### 逐卡输出复查与分组权重
+
+- [1432022](cp8-r8-gather-safe.csv) 单卡 checked_gather 80 点，覆盖非零存储偏移、重复槽位和两个非法槽位。错误位和两布局输出均通过。
+- [1432043](cp8-r8-wg.csv) 单卡 21 点。组内一次取 4、8 个头的权重，4 头连续双行版 4096×65536 为 9.487 ms，原 refine_w 为 9.133。8 头两个版本均超过 10.8 ms。[指令](cp8-r8-isa-wg.csv) 有 200 或 216 字节私有段，不采纳。
+- 1432060 使用 c88c817 加 cpg.patch，C 加 CPG=1，build/r8cpg。单进程组的短行 AllGather 直达和原重排，预热仍与原入口比对。1432099 使用主目录 C，TRACE=tail，3+12 轮跑 32769 和 262147 的 L0、262147 的 L2。
+- [B 的 512 份记录](cp8-r8-ranks-warmB.csv) 用 audit_pairs.py 逐个复算。每份记录同时保留全轮最大差和正式轮差异。正式轮有效行对 R7 配对在 L0、L24 都无差异，L2 和 L3 分别有 1062、1042 对差异。没有任何有效行所在的卡次在 R7 九轮都精确等于快照而 R8 出现差异。补齐有 6 处这种情况。此处的观察单位为一个算例的一张卡。

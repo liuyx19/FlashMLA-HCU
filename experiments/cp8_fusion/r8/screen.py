@@ -28,6 +28,12 @@ def check(m,n,split,order,variants):
                     wt=w.view(-1,2,16,32).permute(0,3,2,1).contiguous()
                 if name=="wcomb_w":
                     wt=w.view(-1,32,16,2).transpose(1,2).contiguous()
+                if name.startswith("wg"):
+                    size=int(name[2])
+                    if name[3]=="d":
+                        wt=w.view(-1,32,8,4).transpose(1,2).contiguous()
+                    else:
+                        wt=w.view(-1,32,32//size,2,size//2).permute(0,2,3,1,4).contiguous()
                 qt = (q.view(-1,2,16,32,4,4,8).permute(0,3,4,1,5,2,6).contiguous()
                       if name=="wave_w" else q)
                 return fn(qt.data_ptr(),kp,sp,wt.data_ptr(),*args)
