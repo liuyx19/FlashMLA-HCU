@@ -9,6 +9,7 @@ mkdir -p build
 for item in "$@"; do
     src=s4b-attention-8rank/chain_source/native/dg_hist_score/score.hip
     flags=(-DR7_ROTATE=1)
+    link=()
     if [[ "$item" != dense_* ]]; then
         flags+=(-DR7_COMPACT=1)
     fi
@@ -28,6 +29,7 @@ for item in "$@"; do
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
         front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
         ceil) src="$dir/ceil.hip"; flags=() ;;
+        lt_plan) src="$dir/lt_plan.hip"; flags=(); link=(-L"$ROCM_PATH/lib" -lhipblaslt) ;;
         panel4|panel8|panel4d|panel8d|panel4b|panel8b|panel4bd|panel8bd|panel[48]bp|panel[48]bz|panel[48]bpz)
             src="$dir/panels.hip"; flags=("-DR8_PANEL_WAVES=${item:5:1}")
             if [[ "$item" == *b* ]]; then flags+=(-DR8_PANEL_BUILTIN=1); fi
@@ -39,6 +41,11 @@ for item in "$@"; do
         intrinsic) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1) ;;
         d2l) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1) ;;
         bucket) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1) ;;
+        bucketh[124]|bucketh[124]l|bucketh[124]lz)
+            src="$dir/exact.hip"
+            flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1 "-DR8_HEADS=${item:7:1}")
+            [[ "$item" == *l* ]] && flags+=(-DR8_LOOK=1)
+            [[ "$item" == *z ]] && flags+=(-DR8_ZERO=1) ;;
         bucketz|bucketd|bucketdz|bucketu|bucketu2|bucketwc|bucketww|bucketwc0|bucketww0)
             src="$dir/exact.hip"
             flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1)
@@ -124,7 +131,7 @@ for item in "$@"; do
     esac
     lib=build/libr8_$item.so
     "$ROCM_PATH/bin/hipcc" -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared \
-        -I"$dir" -Iexperiments/cp8_fusion/r7 "${flags[@]}" "$src" -o "$lib.new"
+        -I"$dir" -Iexperiments/cp8_fusion/r7 "${flags[@]}" "$src" "${link[@]}" -o "$lib.new"
     mv "$lib.new" "$lib"
     sha256sum "$lib"
 done

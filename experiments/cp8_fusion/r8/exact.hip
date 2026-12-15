@@ -123,7 +123,12 @@ __global__ __launch_bounds__(threads) void exact_kernel(
     #pragma unroll
     for (int j=0;j<4*cols;++j)
         b[j]=k[col*16+512*((j%cols)/2)+64*(j/cols*2+j%2)+lane];
-    __shared__ I2 shared[2][512];
+#ifndef R8_HEADS
+#define R8_HEADS 1
+#endif
+    constexpr int group=R8_HEADS, slots=2*group;
+    static_assert(group==1 || group==2 || group==4);
+    __shared__ I2 shared[slots][512];
     for (int tile=blockIdx.x/(n/cta_n); tile<m/32;tile+=splits) {
         unsigned mask=unsigned(bits[tile]);
         int row=tile*32+(lane&15);
@@ -139,7 +144,7 @@ __global__ __launch_bounds__(threads) void exact_kernel(
 #endif
         auto issue=[&](int head) {
 #ifdef R8_D2L
-            int dst=loc+(head&1)*4096;
+            int dst=loc+(head%slots)*4096;
             asm volatile("s_mov_b32 m0, %1\n\t"
 #if R8_INT_WAVES == 8
                          "buffer_load_dwordx2 %0, %2, %3 offen offset:0 lds"
@@ -154,7 +159,16 @@ __global__ __launch_bounds__(threads) void exact_kernel(
                 reinterpret_cast<const Load*>(input+head*512)[threadIdx.x];
 #endif
         };
-        issue(0);
+        #pragma unroll
+        for(int i=0;i<group;++i) issue(i);
+#ifdef R8_LOOK
+        float ahead[group][2];
+        #pragma unroll
+        for (int i=0;i<group;++i) {
+            ahead[i][0]=wt[i*32];
+            ahead[i][1]=wt[i*32+16];
+        }
+#endif
 #ifdef R8_D2L
         asm volatile("s_waitcnt vmcnt(0)" ::: "memory");
 #endif
@@ -179,11 +193,22 @@ __global__ __launch_bounds__(threads) void exact_kernel(
 #define R8_UNROLL 1
 #endif
         #pragma unroll R8_UNROLL
-        for (int h=0;h<32;++h) {
+        for (int head=0;head<32;head+=group) {
+            #pragma unroll
+            for (int i=0;i<group;++i) {
+            int h=head+i;
+#ifdef R8_LOOK
+            float weights[2]={ahead[i][0],ahead[i][1]};
+            if(h+group<32) {
+                ahead[i][0]=wt[(h+group)*32];
+                ahead[i][1]=wt[(h+group)*32+16];
+            }
+#else
             float weights[2]={wt[h*32],wt[h*32+16]};
-            if (h<31) issue(h+1);
+#endif
+            if (h+group<32) issue(h+group);
             I4 dot[2][cols]={};
-            dot32(shared[h&1],b,dot);
+            dot32(shared[h%slots],b,dot);
 #ifdef R8_DELAY
             update(prev,prior);
 #endif
@@ -207,6 +232,7 @@ __global__ __launch_bounds__(threads) void exact_kernel(
 #else
             update(dot,weights);
 #endif
+            }
 #ifdef R8_D2L
             asm volatile("s_waitcnt vmcnt(0) lgkmcnt(0)" ::: "memory");
 #endif

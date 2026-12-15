@@ -1,0 +1,6 @@
+job,T,api,unequal,non_rotary,parent_ms,linear_ms,total_ms
+1430398,4096,hipblaslt_w8a8_gemm,0,0,1.25616,0.99984,1.08864
+1430398,3962,hipblaslt_w8a8_gemm,0,0,1.228,0.9472,1.03456
+1430398,2048,hipblaslt_w8a8_gemm,0,0,0.59104,0.50752,0.55264
+1430398,1024,hipblaslt_w8a8_gemm,0,0,0.30224,0.27584,0.29968
+1430398,512,hipblaslt_w8a8_gemm,0,0,0.17264,0.14608,0.20464

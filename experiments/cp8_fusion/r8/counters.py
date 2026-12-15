@@ -5,18 +5,18 @@ import subprocess
 import sys
 
 
-def launch():
+def launch(version):
     here=Path(__file__).resolve()
     out=Path("build",f"r8-pmc-{os.environ['SLURM_JOB_ID']}").resolve()
     out.mkdir()
     prof="/public/software/compiler/dtk-26.04/rocprofiler/bin/rocprof"
     subprocess.run([prof,"-i",str(here.with_name("counters.txt")),"-d",str(out),
-                    "-o",str(out/"measured.csv"),sys.executable,str(here),"collect"],check=True)
+                    "-o",str(out/"measured.csv"),sys.executable,str(here),"collect",version],check=True)
     print("RESULT",out,list(out.glob("*.csv")))
     assert (out/"measured.csv").stat().st_size>100
 
 
-def collect():
+def collect(version):
     import torch
     from smoke import function,invoke
     import cp8_compact,cp8_query,cp8_fusion
@@ -34,10 +34,15 @@ def collect():
     select=function("build/libr7_select.so","r7_track",5,2)
     m19=function("../replay-bundle/repo/runtime/overlay-p/m19_topk_1024_4096.so","m8_launch",5,2)
     ref=None
-    for lib in ("r7_rotcompact","r8_refine_w"):
-        fn=function("build/lib"+lib+".so","r7_compact",12,6)
+    for lib in ("r7_rotcompact","r8_guard_w" if version=="B" else "r8_refine_w"):
+        if lib=="r8_guard_w":
+            select=function("build/libr8_bins4.so","r7_track",5,2)
+        checked=lib=="r8_guard_w"
+        fn=function("build/lib"+lib+".so","r8_checked" if checked else "r7_compact",13 if checked else 12,6)
         def pack(qp,kp,sp,wp,*args):
             wt=w.view(-1,32,32).transpose(1,2).contiguous() if lib.startswith("r8") else w
+            if checked:
+                return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
             return fn(qp,kp,sp,wt.data_ptr(),*args)
         out,status=cp8_compact.select(q,k,sf,w,ks,ke,original,pack,16,0,16384,n//8,
                                       selector=select,repair=m19)
@@ -65,4 +70,6 @@ def collect():
 
 
 if __name__=="__main__":
-    collect() if sys.argv[1:]==["collect"] else launch()
+    version=sys.argv[-1] if len(sys.argv)>1 else "A"
+    assert version in ("A","B")
+    collect(version) if sys.argv[1:2]==["collect"] else launch(version)

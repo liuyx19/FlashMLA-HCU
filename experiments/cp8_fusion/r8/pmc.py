@@ -26,7 +26,8 @@ def read(job):
 
 if __name__=="__main__":
     rows=list(read(sys.argv[1]))
-    with Path("docs/results/cp8-r8-pmc.csv").open("w",newline="") as f:
+    path=sys.argv[2] if len(sys.argv)>2 else "docs/results/cp8-r8-pmc.csv"
+    with Path(path).open("w",newline="") as f:
         w=csv.DictWriter(f,fieldnames=rows[0],lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
