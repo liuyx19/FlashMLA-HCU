@@ -8,7 +8,7 @@
 +            from cp8_r8_padding import masked_indices as _cp8_mask
 +            combined_indices = _cp8_mask(cache, combined_indices)
 +''' + key)
-+    if CONFIG.get('a4')
++    if CONFIG.get('a4'):
 --- /dev/null
 +++ b/s4b-attention-8rank/python/cp8_r8_padding.py
 @@ -0,0 +1,29 @@

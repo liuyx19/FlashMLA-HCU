@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 18 时 44 分（北京时间）。完整可复算的候选 B 见 [64 例](cp8-r8-warmB.csv)，保留缓存的整体、长 Full、Reindexer 分别降低 10.16%、9.01%、26.00%。当前主源码候选 C 固定于 c88c817，正式八卡数组 1431404 在运行。作业从主源码读取配方及库，数组完成前只在 build 下的独立目录做新试验。不能重编覆盖在用库。
+2026-12-15 19 时 01 分（北京时间）。[候选 C 正式八卡](cp8-r8-warmC.csv) 的整体、长 Full、Reindexer 分别降 9.91%、11.27%、25.96%。[候选 B](cp8-r8-warmB.csv) 分别降 10.16%、9.01%、26.00%。隔离组合 1432229 在五个长 Full 单独筛选中降 14.02%。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. C 的前六片为 1432101 1432102 1432103 1432158 1432165 1432166。隔离筛选的分段广播在 build/r8chunk，目前五个长 Full 降 13.28%。最终还需锁定配方、两组清缓存配对、异常复查、分项报告以及集成建议。
+3. C 数组 1431404 已通过 accept.py 与逐卡复算，RAW_IDS 为 1432101 1432102 1432103 1432158 1432165 1432166 1432227 1431404。当前做短尾诊断和长 Full 的行重算优化。还需锁定配方、三组正式配对、异常复查、分项报告以及集成建议。
 
 ```bash
 git status -sb
-sacct -j 1431404,1432060,1432157,1432177,1432180,1432201 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1432266,1432280,1432284 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -291,3 +291,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432157](cp8-r8-fix-real.csv) 三个最大 Full，合并重算辅助操作后降 14.37%。[1432177](cp8-r8-limit-real.csv) 给 A6 设延时宽度范围，7 例降 12.84%。1432211 使用 chunk.patch 同时延迟 SWA 和 Extra，1432229 使用 chunk.patch 加 together.patch，READ、META、MAP、REPAIR=1，DELAY=extra、CHUNK=16384、WAIT=late，只延迟 Extra 并推迟侧流等待。
 - [1432060](cp8-r8-cpg-first.csv) 未命中。[1432180](cp8-r8-collect-real.csv) 在 T=16 的三例各记录 56 次 short_gather，8 例总体下降 23.90%，其中 L24 六例下降 24.11%。1432266 在同节点做三例 CPG=1 的开关消融。
 - [1432201](cp8-r8-pad-fields.csv) 用 pad_fields.py 记录的四个补齐算例，R7 与 C 均把位置 0、长度 1 交给稀疏 Attention，首个索引能取到 -1、工作区内合法值或远超工作区的大整数。例如 262147 L0 的 R7 首位出现 1042202631。调用端使用 LightOp 合并，补齐行在窗口内无对应位置。1432261 在 C 加 inspect.patch 和 padded.patch，用 PAD=1 仅在真实长度之后生成 -1 索引，原始 metadata、有效行和扫描长度保持不变，6 个短尾各 2+5 轮。
+
+### 候选 C 全量复算
+
+- [1431404](cp8-r8-warmC.csv) 八片完成，64 例 552.862 → 498.055 ms，61/64，526/576。L0、L2、L3、L24 分别降 6.09%、8.30%、4.67%、25.96%。五长 Full 降 11.27%，含 262147 降 11.25%。[逐卡](cp8-r8-ranks-warmC.csv) 复算 L3 的 32769 上 r0、1、4、6 的 R7 正式轮均等于采集，C 有 2 至 3 轮偏差不超过 0.0234375。其中 r0 预热 R7 也有同幅度偏差。双方 KV 检查各 5 处偏差，均在已有第 0 页。
+- [1432211](cp8-r8-comb-real.csv) 228.669 → 209.138 ms，节点的 R7 明显慢，降 8.54%。[1432229](cp8-r8-together-real.csv) 五长 152.926 → 131.487 ms，降 14.02%，35/35，双方有效行峰值 0.046875。130000 与 131072 仍走原生 ragged 选择。
+- 1432261 副本 overlay 漏冒号，未进入计算。已修正 padded.patch，1432280 重新提交。1432284 在相同配置关闭 INSPECT，打开 TRACE=tail，覆盖 32769 L0/L3、262147 L2、65539 L3 各 24 次正式重复。
