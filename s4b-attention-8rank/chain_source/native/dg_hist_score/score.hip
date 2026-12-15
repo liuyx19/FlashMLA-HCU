@@ -35,7 +35,11 @@ namespace wrap = detail::even_wrap;
 // Invalid lanes retain the OOB sentinel even as the head advances.
 __device__ __forceinline__ void issue_w_head_soffset(
     float& dst, const uint32x4_t& rsrc, int row_offset, int head) {
+#ifdef R8_W
+    const int head_offset = head * 32 * static_cast<int>(sizeof(float));
+#else
     const int head_offset = head * static_cast<int>(sizeof(float));
+#endif
     asm volatile("buffer_load_dword %0, %1, %2, %3 offen"
                  : "=&v"(dst)
                  : "v"(row_offset), "s"(rsrc), "s"(head_offset)
@@ -351,8 +355,14 @@ struct QHeadIssuer {
         for (int panel = 0; panel < Panels; ++panel) {
             const int col = (lane % 8) * Traits::kElemsPerAccess +
                             panel * Tile32x128::PanelK;
-            voff[panel] = RowGuard && row >= valid_rows
-                              ? -1 : (row * stride_q + col) * Traits::kElemBytes;
+#if defined(R8_Q) && R8_Q == 2
+            const int index = panel * 2048 + threadIdx.x * 8;
+#elif defined(R8_Q)
+            const int index = row * 128 + col;
+#else
+            const int index = row * stride_q + col;
+#endif
+            voff[panel] = RowGuard && row >= valid_rows ? -1 : index * Traits::kElemBytes;
 #pragma unroll
             for (int stage = 0; stage < QStages; ++stage)
                 m0[stage][panel] = __builtin_amdgcn_readfirstlane(
@@ -366,7 +376,11 @@ struct QHeadIssuer {
     }
 
     __device__ __forceinline__ void issue(int stage, int head) const {
+#ifdef R8_Q
+        const int head_offset = head * 32 * Tile32x128::K * Traits::kElemBytes;
+#else
         const int head_offset = head * Tile32x128::K * Traits::kElemBytes;
+#endif
 #pragma unroll
         for (int panel = 0; panel < Panels; ++panel)
             asm volatile(
@@ -500,7 +514,11 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
         const uint32x4_t w_rsrc = detail::make_buffer_rsrc(
             weights + static_cast<size_t>(tile_m) * num_heads);
         const int w_row_offset = detail::weight_voff_lane<BM, MTail>(
+#ifdef R8_W
+            lane, 1, 0, valid_m);
+#else
             lane, num_heads, 0, valid_m);
+#endif
         // Prime head 0 before the loop. After each head's weight is unpacked,
         // issue the next head's Q and W before the current head's MMAC. The LDS
         // stages are disjoint; wait for current Q reads and pending VMEM writes

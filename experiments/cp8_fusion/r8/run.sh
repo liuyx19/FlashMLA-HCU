@@ -25,6 +25,8 @@ case "${CP8_R8_TEST:-warm}" in
         case "${CP8_R8_TRACE:-stages}" in
             stages) export CP8_PROFILE=1 ;;
             cpu) export CP8_R7_CPU=1 ;;
+            bands) export CP8_PROFILE=1 CP8_R8_BANDS=1 ;;
+            device) export CP8_R8_DEVICE=1 ;;
             *) exit 2 ;;
         esac ;;
     *) exit 2 ;;

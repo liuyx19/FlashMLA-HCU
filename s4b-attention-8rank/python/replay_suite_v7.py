@@ -168,6 +168,9 @@ r8_run='r8' in variants
 uses_r7='r7' in variants or r8_run
 if uses_r7:
  cp8_r7.install(scores,dg,plan["three"])
+if os.getenv("CP8_R8_BANDS"):
+ from cp8_r8_trace import bands
+ bands()
 if r8_run:
  import cp8_r8
  if variants not in (['r7','r8'],['baseline','r8'],['r8']):
@@ -245,6 +248,9 @@ try:
      result,kv_records=kv_trace(attention_chain.run,state)
      (outdir/(case_name.replace('/','-')+'-'+label+'-rank%d.kv'%rank)).write_text(
          json.dumps(kv_records,indent=2))
+    elif os.getenv('CP8_R8_DEVICE') and i==args.warmup:
+     from cp8_r8_trace import device_profile
+     result=device_profile(attention_chain.run,state,outdir,case_name,rank)
     elif os.getenv('CP8_R7_CPU') and i==args.warmup:
      import cProfile
      host_prof=cProfile.Profile()

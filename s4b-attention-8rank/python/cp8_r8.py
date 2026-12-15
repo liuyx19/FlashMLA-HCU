@@ -7,7 +7,10 @@ hits = []
 
 
 def install():
-    pass
+    if options.get("CP8_R8_Q"):
+        from sglang.srt.models.deepseek_v4 import MQALayer
+        import cp8_r8_q
+        cp8_r8_q.install(MQALayer)
 
 
 def begin(label):

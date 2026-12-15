@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+export ROCM_PATH=/public/software/compiler/dtk-26.04
+export HIP_PATH="$ROCM_PATH/hip"
+export HIPCC_COMPILE_FLAGS_APPEND=--gcc-toolchain=/public/software/compiler/gcc-11.4.0
+dir=experiments/cp8_fusion/r8
+mkdir -p build
+for item in "$@"; do
+    src=s4b-attention-8rank/chain_source/native/dg_hist_score/score.hip
+    flags=(-DR7_ROTATE=1 -DR7_COMPACT=1)
+    case "$item" in
+        w) flags+=(-DR8_W=1) ;;
+        qw) flags+=(-DR8_W=1 -DR8_Q=1) ;;
+        lanes) flags+=(-DR8_W=1 -DR8_Q=2) ;;
+        *) echo "unknown build $item" >&2; exit 2 ;;
+    esac
+    lib=build/libr8_$item.so
+    "$ROCM_PATH/bin/hipcc" -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared \
+        -I"$dir" -Iexperiments/cp8_fusion/r7 "${flags[@]}" "$src" -o "$lib.new"
+    mv "$lib.new" "$lib"
+    sha256sum "$lib"
+done

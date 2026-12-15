@@ -14,3 +14,9 @@
 已读项目恢复索引、版本说明、历轮融合结果和 R7 实验记录。1428776 为 10 例 R7 分段诊断，CP8_VARIANT=r7final 启动时 recipe 清除了 CP8_R7_KEEP_CACHE，只用于调用定位。下一步单独加载配方，再选择缓存策略，做同节点成对筛选。
 
 1428830 空白配对，R7、R8 均走 R7 配置。1428834 为保留缓存 CPU 诊断。1428776 的 f11r3n03 有明显等待，32K L0 四轮最慢卡 53.57、774.93、3474.19、840.65 ms。异常跨卡传播且预取段最慢 rank 改变，阶段事件包括主机发射和等待，不作为内核本体结论。运行 experiments/cp8_fusion/r8/stages.py 1428776 查看逐例结果。
+
+### 第一组独立实验
+
+- 3b26eea 引入 R8 配对、slot 校验和独立入口。1428830 [空白配对](cp8-r8-null.csv) 七例合计 136.118 → 136.077 ms，18/35 轮快，KV 0/0，两侧有效行对采集峰值 0.0478515625。L2 和 L3 有 120 对逐卡差异。首例 4096 L24 比历史测试慢很多，筛选不可外推。
+- 1428866 以 CP8_R8_Q=rot 运行 T≤16 小行旋转融合，首轮比 R7 完整 BF16 位。1428904 增加 compact 内部事件。1428937 尝试 rank0 设备时间线。诊断模式通过 CP8_R8_TEST=diagnostic 和 CP8_R8_TRACE=cpu、bands、device 选择。
+- bash experiments/cp8_fusion/r8/build.sh w qw lanes，分别重排权重、附加 Q 分头布局、Q wave 连续布局。单卡 1428935，sbatch experiments/cp8_fusion/r8/bench.sbatch layout。反汇编用 R7 isa.py 读取独立库，[统计](cp8-r8-isa-layout.csv) 的打分内核分别为 179、179、180 VGPR，16 KiB 静态 LDS，128 条静态 MMAC。
