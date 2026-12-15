@@ -2,7 +2,7 @@
 
 ## 恢复索引
 
-2026-12-16 00 时 40 分。G 代码 8a5365f。正式 1434480/1434482/1434484 和七个独立诊断正在执行。F 代码 0200990，F 三组验收存于 5234160，请保留。
+2026-12-16 01 时 15 分。G 代码 8a5365f。正式 warm 1434480 已复算通过。clean 1434482 执行中，baseline 1434484 随后执行。F 代码 0200990，F 三组验收存于 5234160，请保留。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
@@ -10,7 +10,7 @@
 
 ```bash
 git status -sb
-sacct -j 1434480,1434482,1434484,1434492,1434493,1434495,1434501,1434504,1434505,1434519 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1434480,1434482,1434484,1434492,1434493,1434495,1434501,1434504,1434505,1434519,1434683 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -477,3 +477,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1434492](cp8-r8-memoryG.csv) 11 例独立显存诊断通过，G 在 131072 Full 与 524288 Full 的总峰值为 3312.65 和 3394.30 MiB。最长形状工作区 487.16 MiB。相比 F 将 256 MiB 的主 Q 归回工作区。[1434493](cp8-r8-kvG.csv) 六例 12 行与 F 除作业号外完全一致，重映射和选中页均未触及前 128 槽。
 
 - 1434495 使用 edges.py 1434495 和 breakdown.py 1434495 分别保存 [G 轨迹](cp8-r8-edgesG.csv) 及[算子表](cp8-r8-breakdownG.csv)。最长 Full 的主机 Indexer 3.379 ms，消费端 Attention 主机区间 28.970 ms，GPU select 29.018 ms。等待已转移，分析以整链路计时为准。
+
+- [1434480 正式主指标](cp8-r8-warmG.csv) 的 JobIDRaw 为 1434486 1434487 1434488 1434580 1434581 1434582 1434628 1434480。accept.py 已生成并复算一致，[逐卡表](cp8-r8-ranks-warmG.csv) 已归档。64 例 543.390 → 473.473 ms，降 12.87%，62/64，556/576，五个长 Full 降 16.21%，L24 降 26.48%。KV 异常 4/4。两例慢于 R7，1434683 另测 16384 L0、L3 及 16385 L0、L3、8192 L0、8193 L3，20/7 预热，27 次计时，不替换原样本。
