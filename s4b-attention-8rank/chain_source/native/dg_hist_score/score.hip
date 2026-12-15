@@ -48,8 +48,13 @@ __device__ __forceinline__ void issue_w_head_soffset(
 
 struct Tile32x128 {
     static constexpr int M = 32;
+#ifdef R8_WIDE
+    static constexpr int N = 256;
+    static constexpr int KHalfN = 128;
+#else
     static constexpr int N = 128;
     static constexpr int KHalfN = 64;
+#endif
     static constexpr int K = 128;
     static constexpr int PanelK = 64;
     static constexpr int Waves = 4;
@@ -346,7 +351,7 @@ struct QHeadIssuer {
         const bf16_t* q_tile, int stride_q, int valid_rows,
         bf16_t (&q_lds)[QStages][Panels][Tile32x128::M * Tile32x128::PanelK]) {
         // With one access per wave, the issue index is the wave index.
-        const int wave = __builtin_amdgcn_readfirstlane(threadIdx.x / 64);
+        const int wave = __builtin_amdgcn_readfirstlane((threadIdx.x / 64) & 3);
         const int lane = threadIdx.x % 64;
         const int wrap_id = wave % Traits::kNumWraps;
         const int row = (wave / Traits::kNumWraps) * Traits::kMBlock + wrap_id + (lane / 8) * 4;
@@ -381,6 +386,15 @@ struct QHeadIssuer {
 #else
         const int head_offset = head * Tile32x128::K * Traits::kElemBytes;
 #endif
+#ifdef R8_WIDE
+        // Each group of four waves owns one K64 panel of a shared Q tile.
+        const int panel = __builtin_amdgcn_readfirstlane(threadIdx.x / 256);
+        asm volatile(
+            "s_mov_b32 m0, %1\n\t"
+            "buffer_load_dwordx4 %0, %2, %3 offen offset:0 lds"
+            :: "v"(panel ? voff[1] : voff[0]), "s"(panel ? m0[stage][1] : m0[stage][0]),
+               "s"(rsrc), "s"(head_offset) : "memory");
+#else
 #pragma unroll
         for (int panel = 0; panel < Panels; ++panel)
             asm volatile(
@@ -388,6 +402,7 @@ struct QHeadIssuer {
                 "buffer_load_dwordx4 %0, %2, %3 offen offset:0 lds"
                 :: "v"(voff[panel]), "s"(m0[stage][panel]), "s"(rsrc), "s"(head_offset)
                 : "memory");
+#endif
     }
 };
 
@@ -403,7 +418,7 @@ struct Compact {
 #endif
 
 template <bool MTail, bool NTail>
-__global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
+__global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q16_kernel(
     const bf16_t* __restrict__ q, const uint8_t* __restrict__ k_payload,
     const int32_t* __restrict__ k_scale, const float* __restrict__ weights,
     const int32_t* __restrict__ ks, const int32_t* __restrict__ ke,
@@ -433,7 +448,7 @@ __global__ __launch_bounds__(256, 1) void bf16_fp4_persistent128_q16_kernel(
         bf16_t k[2][Tile32x128::KHalfN * WK];
         bf16_t q[QStages][2][BM * WK];
     };
-    static_assert(sizeof(SharedLds) == QStages * 2 * BM * WK * sizeof(bf16_t));
+    static_assert(sizeof(SharedLds) == std::max(QStages * BM,Tile32x128::KHalfN) * 2 * WK * sizeof(bf16_t));
     __shared__ SharedLds shared_lds;
     auto& k_lds = shared_lds.k;
     auto& q_lds = shared_lds.q;
@@ -773,15 +788,16 @@ int dg_hist_score(const void* q,const void* k,const void* sf,const void* w,const
                   void* out,int rows,int keys,int width,int splits,int contiguous,void* raw_stream) {
     if(rows<1 || keys<1 || width%4 || splits<1 || splits>(rows+31)/32) return -1;
     auto stream=reinterpret_cast<hipStream_t>(raw_stream);
-    int tiles=(keys+127)/128;
+    constexpr int BN=Tile32x128::N;
+    int tiles=(keys+BN-1)/BN;
     if((contiguous & 2) == 0)
-        fill_unwritten_logits_kernel<<<rows,256,0,stream>>>((float*)out,(const int*)ks,(const int*)ke,width,(int64_t)tiles*128);
-    #define SCORE(M,N) bf16_fp4_persistent128_q16_kernel<M,N><<<tiles*splits,256,0,stream>>>( \
+        fill_unwritten_logits_kernel<<<rows,256,0,stream>>>((float*)out,(const int*)ks,(const int*)ke,width,(int64_t)tiles*BN);
+    #define SCORE(M,N) bf16_fp4_persistent128_q16_kernel<M,N><<<tiles*splits,BN*2,0,stream>>>( \
         (const detail::bf16_t*)q,(const uint8_t*)k,(const int*)sf,(const float*)w, \
         (const int*)ks,(const int*)ke,(float*)out,rows,keys,32,width,splits,(contiguous&1)!=0,contiguous>>2)
-    if(rows%32 && keys%128){SCORE(true,true);}
+    if(rows%32 && keys%BN){SCORE(true,true);}
     else if(rows%32){SCORE(true,false);}
-    else if(keys%128){SCORE(false,true);}
+    else if(keys%BN){SCORE(false,true);}
     else{SCORE(false,false);}
     return hipGetLastError();
 }

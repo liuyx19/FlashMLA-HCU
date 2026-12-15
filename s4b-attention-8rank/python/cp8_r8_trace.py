@@ -35,3 +35,27 @@ def device_profile(run, state, out, case, rank):
         torch.cuda.synchronize()
     trace.export_chrome_trace(str(path))
     return result
+
+
+def norm_check(cls):
+    import cp8_r8
+    import cp8_fusion
+    from lightop.quant import per_token_quant_int8
+    from sglang.srt.layers.fused_rms_quant import Int8PerTokenInput
+    old = cls._normalize_q_lora
+    if getattr(old, "_r8_norm",False):
+        return
+
+    def check(self, x):
+        y, pair = old(self, x)
+        if cp8_r8.active and cp8_fusion.audit:
+            if isinstance(pair, Int8PerTokenInput):
+                a,sa = per_token_quant_int8(y)
+                ni = int((a!=pair.q).sum())
+                ns = int((sa.view(torch.int32).reshape(-1)!=pair.scale.view(torch.int32).reshape(-1)).sum())
+                cp8_r8.hits.append(f"norm_{ni}_{ns}")
+            else:
+                cp8_r8.hits.append("norm_"+type(pair).__name__)
+        return y,pair
+    check._r8_norm=True
+    cls._normalize_q_lora = check

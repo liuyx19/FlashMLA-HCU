@@ -15,7 +15,7 @@ def convert(job, tag, mode):
         if row and row[0] == tag:
             assert len(row) == len(columns)+1, line
             records.append(row[1:])
-    assert len(records) == {"TAIL":80,"LAYOUT":12}[tag]
+    assert len(records) in {"TAIL":(80,160),"LAYOUT":(4,12)}[tag]
     print(job, len(records), "disagree", sum(int(row[columns.index("unequal")])!=0 for row in records))
     with Path(f"docs/results/cp8-r8-{mode}.csv").open("w") as fp:
         writer=csv.writer(fp,lineterminator="\n")

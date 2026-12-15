@@ -43,9 +43,13 @@ def install(cls):
         if (not a.is_contiguous() or a.shape!=q.shape or a.dtype!=torch.int8 or
                 not sx.is_contiguous() or sx.numel()!=t or sx.dtype!=torch.float32):
             return old(self, raw, positions, q_out)
-        out = q.new_empty((t,64,512))
-        args = (a,w.t(),sx,sw,out,positions,torch.view_as_real(table),t,32,128,64,True,0,2)
-        cp8_r6.fast(cp8_query.expand,(256,),args,7,num_warps=4,num_stages=2)
+        if r8.options["CP8_R8_Q"]=="hip":
+            from cp8_r8_proj import small
+            out=small(a,w.t(),sx,sw,3,positions,table).view(t,64,512)
+        else:
+            out = q.new_empty((t,64,512))
+            args = (a,w.t(),sx,sw,out,positions,torch.view_as_real(table),t,32,128,64,True,0,2)
+            cp8_r6.fast(cp8_query.expand,(256,),args,7,num_warps=4,num_stages=2)
         if cp8_fusion.audit:
             ref = old(self,raw,positions,q_out)
             if not torch.equal(out.view(torch.int16), ref.view(torch.int16)):

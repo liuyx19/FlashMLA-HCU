@@ -1,0 +1,107 @@
+"""Local W8A8 projections only. Unsupported tensor-parallel cases use the caller."""
+import ctypes
+import hashlib
+from functools import lru_cache
+import torch
+import cp8_r7
+import cp8_r8 as r8
+import cp8_fusion
+from lightop.quant import per_token_quant_int8
+from sglang.srt.layers.quantization.compressed_tensors import quant_ops
+
+
+@lru_cache(None)
+def library():
+    path = cp8_r7.build/"libr8_tail.so"
+    r8.hashes["tail"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    fn = ctypes.CDLL(str(path)).r8_tail
+    fn.argtypes = [ctypes.c_void_p]*7 + [ctypes.c_int]*3 + [ctypes.c_void_p]
+    fn.restype = ctypes.c_int
+    return fn
+
+
+def small(a,w,sx,sw,cfg,positions=None,table=None):
+    z = a.new_empty((len(a),len(w)),dtype=torch.bfloat16)
+    rc = library()(a.data_ptr(),w.data_ptr(),sx.data_ptr(),sw.data_ptr(),z.data_ptr(),
+                  positions.data_ptr() if positions is not None else None,
+                  table.data_ptr() if table is not None else None,
+                  len(a),w.shape[1],cfg,torch.cuda.current_stream(a.device).cuda_stream)
+    if rc:
+        raise RuntimeError(("tail",rc))
+    return z
+
+
+def eligible(linear,k,n):
+    w = linear.weight
+    sw = getattr(linear,"weight_scale",None)
+    return (w.dtype==torch.int8 and w.shape==(k,n) and w.stride()==(1,k)
+            and w.data_ptr()%8==0 and sw is not None and sw.is_contiguous()
+            and sw.numel()==n and sw.dtype==torch.float32 and linear.bias is None
+            and getattr(getattr(linear,"scheme",None),"w8a8_strategy",None)==1
+            and not torch.cuda.is_current_stream_capturing())
+
+
+def install(layer):
+    qa = r8.options.get("CP8_R8_QA")
+    ob = r8.options.get("CP8_R8_OB")
+    if qa and getattr(layer,"wqkv_a",None) is not None:
+        hook_qa(type(layer.wqkv_a),qa)
+    if ob:
+        hook_ob(type(layer),ob)
+
+
+def hook_qa(cls,mode):
+    prev = cls.forward
+    if getattr(prev,"_r8_qa",False):
+        return
+
+    def qa(self,x,*args,**kwargs):
+        if (not r8.active or args or kwargs or not isinstance(x,torch.Tensor)
+                or x.ndim!=2 or not 1<=len(x)<=16 or x.shape[1]!=5120
+                or x.dtype!=torch.bfloat16 or not x.is_contiguous()
+                or not eligible(self,5120,1792)):
+            return prev(self,x,*args,**kwargs)
+        a,sx = per_token_quant_int8(x)
+        out = small(a,self.weight.t(),sx,self.weight_scale,int(mode))
+        if cp8_fusion.audit:
+            ref,bias = prev(self,x)
+            if bias is not None or not torch.equal(out.view(torch.int16),ref.view(torch.int16)):
+                raise ValueError("R8 WqA")
+        r8.hits.append("qa")
+        return out,None
+
+    qa._r8_qa=True
+    cls.forward=qa
+
+
+def hook_ob(cls,mode):
+    from scnet_module_replay_entry import FusedProjectionInput
+    prev = cls._project_wo_b
+    if getattr(prev,"_r8_ob",False):
+        return
+
+    def output(self,o,defer_all_reduce=False):
+        if (not r8.active or not isinstance(o,FusedProjectionInput)
+                or self.attn_tp_size!=1 or defer_all_reduce or o.dtype!=torch.bfloat16
+                or o.quantized.ndim!=2 or o.quantized.shape[1]!=8192
+                or not o.quantized.is_contiguous() or o.quantized.dtype!=torch.int8
+                or not o.scales.is_contiguous() or o.scales.dtype!=torch.float32
+                or o.scales.numel()!=len(o.quantized) or not eligible(self.wo_b,8192,5120)):
+            return prev(self,o,defer_all_reduce)
+        a,sx = o.quantized,o.scales
+        w,sw = self.wo_b.weight,self.wo_b.weight_scale
+        if mode=="hip" and 1<=len(a)<=16:
+            y=small(a,w.t(),sx,sw,1)
+        elif mode=="tail" and len(a)>16:
+            return prev(self,o,defer_all_reduce)
+        else:
+            y=quant_ops.triton_scaled_mm(a,w,sx,sw,torch.bfloat16)
+        if cp8_fusion.audit:
+            ref=prev(self,o,defer_all_reduce)
+            if not torch.equal(y.view(torch.int16),ref.view(torch.int16)):
+                raise ValueError("R8 WoB")
+        r8.hits.append("ob")
+        return y
+
+    output._r8_ob=True
+    cls._project_wo_b=output

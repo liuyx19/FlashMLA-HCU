@@ -1,10 +1,13 @@
 """K reuse vs head-major input. Include the packing cost in the second timing."""
 import torch
+import sys
 from smoke import function, invoke
 from cp8_r2 import measure
 
 
 def layout(q, w, kind):
+    if kind=="wide":
+        return q,w
     a = q
     if kind == "qw":
         a = q.view(-1,32,32,128).transpose(1,2).contiguous()
@@ -30,7 +33,7 @@ def test(m,n,splits,mode):
 
     parent = lambda:run(orig,(q,w),ref)
     parent()
-    for kind in ("w","qw","lanes"):
+    for kind in (sys.argv[1:] or ("w","qw","lanes")):
         kernel = function(f"build/libr8_dense_{kind}.so","dg_hist_score",7,5)
         packed = layout(q,w,kind)
         pure = lambda:run(kernel,packed,tmp)

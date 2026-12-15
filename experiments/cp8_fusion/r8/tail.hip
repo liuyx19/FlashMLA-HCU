@@ -61,6 +61,7 @@ void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
             out[r*N+c]=y;
         }
     }
+    return;
 }
 
 template<int K, int N, bool Rotate>
@@ -68,7 +69,13 @@ int choose(const I2* x,const I2* w,const float* sx,const float* sw,
            hip_bfloat16* out,const int64_t* pos,const float* f,int m,int cfg,hipStream_t s) {
     #define TRY(C,W,U) case C: tail_mm<K,N,W,U,Rotate><<<N/16,W*64,0,s>>>(x,w,sx,sw,out,pos,f,m);break
     switch(cfg) {
-        TRY(0,1,8);
+        case 0:
+            // Keep K=1280 off the one-wave schedule that failed last-row checks.
+            if constexpr (K==1280)
+                tail_mm<K,N,2,10,Rotate><<<N/16,128,0,s>>>(x,w,sx,sw,out,pos,f,m);
+            else
+                tail_mm<K,N,1,8,Rotate><<<N/16,64,0,s>>>(x,w,sx,sw,out,pos,f,m);
+            break;
         TRY(1,2,4);
         TRY(2,4,2);
         TRY(3,8,1);

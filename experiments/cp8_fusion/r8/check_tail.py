@@ -53,7 +53,7 @@ def test(m,k,n,g,rotate):
             errors.append((m,k,rotate,cfg))
 
 
-for t in (16,1,3,8):
+for t in (16,1,3,8,16,16,16,16):
     for shape in [(5120,1792,1,False),(1280,32768,1,False),(4096,8192,8,False),
                   (8192,5120,1,False),(1280,32768,1,True)]:
         test(t,*shape)

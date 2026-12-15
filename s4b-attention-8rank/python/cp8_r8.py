@@ -4,6 +4,7 @@ import os
 options = {k: v for k, v in os.environ.items() if k.startswith("CP8_R8_")}
 active = False
 hits = []
+hashes = {}
 
 
 def install():
@@ -14,6 +15,12 @@ def install():
 
 
 def bind(layer):
+    if options.get("CP8_R8_NORM_CHECK"):
+        import cp8_r8_trace
+        cp8_r8_trace.norm_check(type(layer))
+    if options.get("CP8_R8_QA") or options.get("CP8_R8_OB"):
+        import cp8_r8_proj
+        cp8_r8_proj.install(layer)
     if options.get("CP8_R8_Q"):
         import cp8_r8_q
         cp8_r8_q.install(type(layer))
@@ -26,4 +33,4 @@ def begin(label):
 
 
 def metadata():
-    return dict(r8_options=options)
+    return dict(r8_options=options, r8_libraries=hashes)

@@ -34,6 +34,9 @@ if __name__ == "__main__":
     if not data:
         sys.exit("No complete profiles")
     fields = ["case", "total"] + sorted(set().union(*data) - {"case","total"})
-    writer = csv.DictWriter(sys.stdout, fields, lineterminator="\n")
+    output = Path(sys.argv[2]).open("w") if len(sys.argv)>2 else sys.stdout
+    writer = csv.DictWriter(output, fields, lineterminator="\n")
     writer.writeheader()
     writer.writerows(data)
+    if output is not sys.stdout:
+        output.close()

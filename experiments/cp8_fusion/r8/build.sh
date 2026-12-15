@@ -14,6 +14,7 @@ for item in "$@"; do
     fi
     case "${item#dense_}" in
         tail) src="$dir/tail.hip"; flags=() ;;
+        wide) [[ "$item" == dense_* ]] || exit 2; flags+=(-DR8_WIDE=1) ;;
         w) flags+=(-DR8_W=1) ;;
         qw) flags+=(-DR8_W=1 -DR8_Q=1) ;;
         lanes) flags+=(-DR8_W=1 -DR8_Q=2) ;;
