@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-16 00 时 22 分。F 计算代码 0200990，三组正式验收存于 5234160。G 在 build/r8releaseg 进行独立验证。
+2026-12-16 00 时 34 分。G 代码 8a5365f。正式 1434480/1434482/1434484 排队及运行中。F 代码 0200990，F 三组验收存于 5234160，请保留。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 继续收取 1434373 三路比较、1434411 关 LT 加延迟发布、1434417 G 的十例。根据实际测量决定最终配置，保留 F 数据。
+3. G 的正式表名为 cp8-r8-warmG.csv、cleanG 和 baselineG。accept.py MODE 仍为 warm、clean、baseline。逐组复算和逐卡审计后，使用 release.py、iterations.py、stability.py 生成 G 组清单及统计。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126,1434150,1434265,1434311,1434373,1434411,1434417 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1434480,1434482,1434484 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -463,3 +463,10 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1434265](cp8-r8-ab-ltgraph-warm.csv) 11 例开图后候选 177.527 → 177.142 ms，R7 同一组 202.055 → 202.192 ms，校正后省 0.521 ms。1434373 统计脚本最初把第 0 轮额外串行 Q 校验当成重复调用。现要求第 0 轮 2 次 Q、正式轮 1 次 Q，图只在副流生效。
 - [1434311](cp8-r8-ab-bridge.csv) 将延迟发布和原生合并带修复结合。五例关时 R7 → F 为 151.608 → 129.537 ms，开时为 154.776 → 131.203 ms，开组降 15.23%，校正后五例共省 1.502 ms，未经校正的候选耗时增加 1.666 ms。较宽三例各 72 次 native_handoff。1434411 在相同副本上关 LT，运行 11 例 20/5 次预热、9 次计时。
 - 1434417 使用 build/r8releaseg 的 G，关闭 LT，开启 POSTPONE 和 HANDOFF，首例预热 7 次，其余 3 次，3 次正式。原生修复变为独立开关。新增 cp8_r8_publication.py 管理本层发布、映射和消费，限制层、批次、页池、挂起的传输和执行流。check_publication.py 对九种异常以及每次异常后的下一次正常调用通过。
+
+### G 进入正式配对
+
+- [1434373 三路逐轮轮换](cp8-r8-direct-qb.csv) 11 例 176.111、172.834、175.183 ms，依次为普通 hipBLASLt、Triton 和固定图。五个长 Full 为 132.342、130.875、131.896 ms。Triton 在 11 例均最快，G 不再默认启用 LT。保留 hipBLASLt 独立选项。每种路径在三个位置各 3 轮，保留每个版本的 9 个八卡最大值。
+- [1434411](cp8-r8-bridge-triton.csv) 11 例 200.033 → 171.436 ms，五个长 Full 154.563 → 129.387 ms，降 16.29%。[1434417](cp8-r8-pilotG.csv) 工程化 G 十例 191.230 → 161.061 ms，长五例 155.856 → 130.390 ms，降 16.34%。所有正式长行样本命中发布守卫，状态正常。未据此代替正式计时。
+- G 代码 8a5365f。独立构建 build/r8rebuildg 使用 8a5365f 的 git archive，复用原 third_party 和 HYTLASS_ROOT，[24 库](cp8-r8-rebuildG.csv) 的 158 个核设备代码与元数据一致。23 个 DSO 全文件一致，stable_csa 主机部分与 F 同样有差异。
+- 三组 G 的数组为 warm 1434480、clean 1434482、baseline 1434484。用 run.sh、CP8_R8_RELEASE=1、CP8_SHARDS=8、CP8_FIRST_WARM=20、WARM=5、REPS=9、--array=0-7%3，后一组在前一组结束后执行。测试期间冻结源码和使用中的 DSO。
