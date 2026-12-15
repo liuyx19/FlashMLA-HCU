@@ -367,3 +367,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - [1432802](cp8-r8-ab-bits.csv) 等待两份 summary.json 刷新后复算。R7 104.779 → 105.164，候选 91.022 → 91.592，四例净慢 0.185 ms。保留原写回。
 - a3b1ad8 冻结 E。CP8_R8_RELEASE=1 CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9，数组 0-7%3，time=00:45:00。1432872 使用默认 warm，1432876 的 TEST=clean、afterany:1432872，1432880 的 TEST=baseline、afterany:1432876。三组正式版共享相同 R8 配方。
+
+### 发布后的独立检查
+
+- [1432829](cp8-r8-vproj.csv) 九个代表例 50.222 → 40.200 ms，降 19.96%，六个 L24 33.134 → 25.764 ms，降 22.24%。最大真实行误差两边相同，均为 0.0234375，L24 逐位一致，状态全过。
+- [1432911](cp8-r8-kv.csv) E 的六个 L2，TRACE=kv，WARM=2，REPS=2。第 0 页现象一致，均无前 128 槽读取。后续 afterany 串行，1432912 为 TRACE=stress，1432916 独立进程显存，1432917 单独 CP8_VARIANT=r8final，1432921 在 E 相同优化参数上加 EDGES=1，10 或 4 次预热、4 次计时。正式组不使用这些插桩。
+- [1432929](cp8-r8-order512.csv) 单 wave 对每行 512 个索引排序并发布，每个线程 8 个元素，192 点同时与原内核及 PyTorch 比较。[反汇编](cp8-r8-isa-order512.csv) R7 14 VGPR、2048 B LDS、12 条 barrier，实验 44 或 55 VGPR、零 LDS、零 barrier。4096 行、步长 512、8 字节槽位、保留逻辑索引从 0.08992 到 0.07872 ms。3828 行相同布局的单 wave 反慢 0.0008 ms，不改变已固定的 E。使用 DTK 26.04 hipcc -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared 直接编译 order512.hip 到 build/libr8_order512.so，bench.sbatch order512。
