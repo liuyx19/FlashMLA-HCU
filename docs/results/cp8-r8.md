@@ -216,3 +216,38 @@ E 使用 [4096 列分散采样](cp8-r8-tight.csv)，各宽度的门槛排名改�
 [局部图缓存](../../s4b-attention-8rank/python/cp8_r8_graph.py) 按设备、T、epsilon、是否存在 Indexer、是否本地 KV 和流区分。复用前会刷新地址，但图中的工作区仍可被下一次绑定覆盖。现有 `cp8_r7.workspace`、模块级分发状态和回放用 hook 建立在每进程一个 rank、顺序 forward 上。没有验证多个请求并发进入同一实例。集成时将这些状态移入调度器管理的执行上下文。跨流消费者完成前，分配器要能跟踪实际使用流。
 
 应在完整运行时补测连续多层执行、混合长度批、前缀命中及驱逐、跨页尾块、推测解码与回滚、不同 TP 和 CP 组合、图重放和并发取消。先逐层核对真实行输出、Top-K、页池变化、通信顺序与峰值，再统计端到端首 token 延迟及吞吐。本轮没有测量完整模型。
+
+## 复现与核验
+
+在 `FlashMLA-HCU/build/8rank-baseline/source` 操作。运行环境沿用工程内的回放包、DTK 26.04、gfx936、固定 HYTLASS 以及仓库内的 kerutils。保留原始 `libflashmla_hcu.so`，使用现有 R4/R5 的 pack、csa、replay 和 R6 的 small。旧依赖见 [R7 构建说明](cp8-r7.md)。构建 R8 时，[库清单](../../experiments/cp8_fusion/r8/libraries.sh)与[正式配方](../../experiments/cp8_fusion/r8/recipe.sh)共同约束运行所需文件。已有 R7 对照库时跳过下面第一行。提交期间不要重建在用的库。
+
+```bash
+bash experiments/cp8_fusion/r7/build.sh split split_csa split_replay rotcompact tails select publish pages quant
+bash experiments/cp8_fusion/r8/build.sh release
+bash -e experiments/cp8_fusion/r8/recipe.sh
+```
+
+单独运行最佳版用 `CP8_VARIANT=r8final`，默认保留缓存，`CP8_CLEAR_CACHE=1` 切换为逐轮清缓存。正式配对由 [run.sh](../../experiments/cp8_fusion/r8/run.sh) 设定双方版本与缓存策略。以下用同一份提交逐组执行，`MODE` 分别取 warm、clean 和 baseline。
+
+```bash
+MODE=warm
+env CP8_R8_RELEASE=1 CP8_R8_TEST="$MODE" CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9 sbatch --array=0-7%3 --time=00:45:00 experiments/cp8_fusion/r8/run.sh
+sacct -j "$ARRAY_ID" -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+```
+
+按数组下标 0 至 7 取第二列 JobIDRaw，空格分隔赋给 RAW_IDS。原始数据在 `../replay-results/fusion-<JobIDRaw>/`，日志在 `build/cp8-<JobIDRaw>.log`。保留 64 例 512 份 JSON 后执行下列复算。验收脚本要求开启 Python 断言。工作区外的原始权重、输入快照和运行时不写入 Git。
+
+```bash
+D=experiments/cp8_fusion/r8
+CSV=docs/results/cp8-r8-$MODE.csv
+python3 "$D/accept.py" $RAW_IDS --mode "$MODE" --save "$CSV"
+python3 "$D/accept.py" $RAW_IDS --mode "$MODE" --verify "$CSV"
+python3 "$D/audit_pairs.py" "$CSV" --save "docs/results/cp8-r8-ranks-$MODE.csv"
+```
+
+三组齐备后按保留缓存、清缓存、原始对照顺序传入。复算时同时核对链路源码和运行时库的哈希、双方配置、路径命中、计时与预热次数、顺序、状态异常和补齐行数。对固定的每例九轮作配对有放回抽样，区间描述本次样本的轮次波动，未覆盖不同集群负载和节点带来的不确定性。
+
+```bash
+python3 "$D/release.py" docs/results/cp8-r8-{warm,clean,baseline}.csv --save docs/results/cp8-r8-release.json
+python3 "$D/stability.py" docs/results/cp8-r8-{warm,clean,baseline}.csv --draws 5000 --save docs/results/cp8-r8-stability.csv
+```

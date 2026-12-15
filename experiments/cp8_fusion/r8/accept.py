@@ -88,7 +88,9 @@ def verify(folders,rows,mode):
     assert counts=={"measured":9216,"warm":7040,"state":2048},counts
     assert len(versions)==1 and sum(versions.values())==512,versions
     if trial.get("CP8_R8_PROJECTIONS")=="v2":
-        assert {Path("build/libr8_joint_v2.so"),Path("build/libr8_tail_v2.so")}<=builds.keys()
+        # The front graph subsumes tail_v2 on eligible rows. Only the
+        # front and output kernels are mandatory on the fixed test suite.
+        assert {Path("build/libr8_joint_v2.so"),Path("build/libr8_front.so")}<=builds.keys()
         assert not {Path("build/libr8_joint.so"),Path("build/libr8_tail.so")} & builds.keys()
     for lib,digest in builds.items():
         assert hashlib.sha256(lib.read_bytes()).hexdigest()==digest,lib
@@ -105,6 +107,8 @@ def verify(folders,rows,mode):
         assert r["fallback_bands"]==0,k
         hit=json.loads(r["r8_paths"])
         assert not any("fallback" in h for h in hit),k
+        if trial.get("CP8_R8_PROJECTIONS")=="v2" and r["rows"]<=16:
+            assert hit.get("front_graph")==hit.get("joint_oa")==hit.get("joint_ob")==72,(k,hit)
         if trial.get("CP8_R8_PAD")=="1" and r["rows"]<=16 and k[0]!=24:
             assert hit.get("mask_padding")==72,(k,hit)
         if trial.get("CP8_R8_CPG")=="1" and k[0]==24 and r["rows"]==16:
