@@ -2,7 +2,7 @@
 
 ## 恢复索引
 
-2026-12-16 01 时 15 分。G 代码 8a5365f。正式 warm 1434480 已复算通过。clean 1434482 执行中，baseline 1434484 随后执行。F 代码 0200990，F 三组验收存于 5234160，请保留。
+2026-12-16 01 时 34 分。G 代码 8a5365f。正式 warm 1434480 已复算通过，clean 1434482 执行中，baseline 1434484 随后执行。独立复查已完成 1434519，另有 1434683、1434764。F 代码 0200990，F 三组验收存于 5234160，请保留。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
@@ -10,7 +10,7 @@
 
 ```bash
 git status -sb
-sacct -j 1434480,1434482,1434484,1434492,1434493,1434495,1434501,1434504,1434505,1434519,1434683 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1434480,1434482,1434484,1434492,1434493,1434495,1434501,1434504,1434505,1434519,1434683,1434764 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmG.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmG.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -487,3 +487,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1434505 独立 G](cp8-r8-standaloneG.csv) 六例使用 independent.py 1434505 加 --single 检查。48 份逐卡记录、208 次调用和 96 次状态核验，按库名对主测所有已载入库汇总，独立运行记录的 22 个库哈希均一致。选项只差 CP8_R8_TEST 的配对标签。
 
 - 1434519 使用 recovery.py ../replay-results/fusion-1434519 docs/results/cp8-r8-recoveryG.csv 复核，[强制溢出](cp8-r8-recoveryG.csv) 80/80 物理和逻辑索引逐位一致，随后重映射并消费，48 次原生交接，32 次中等宽度，持久状态均通过。
+
+- 1434764 在 1434683 之后运行。沿用 warmG 的 r8_options，另加 CP8_R8_EDGES=1，依次回放 4096、32769、65539、262147、524288 的 L24。首例预热 6 次，其他 4 次，各计 8 次。目标是补齐 T=1、3、16 的同作业分段诊断，不能替代正式测试。
