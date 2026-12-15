@@ -95,10 +95,21 @@ def hook_qa(cls,mode):
             return prev(self,*args,**kwargs)
         x=args[0]
         if (not isinstance(x,torch.Tensor)
-                or x.ndim!=2 or not 1<=len(x)<=16 or x.shape[1]!=5120
+                or x.ndim!=2 or not 1<=len(x)<=4096 or x.shape[1]!=5120
                 or x.dtype!=torch.bfloat16 or not x.is_contiguous()
                 or not eligible(self,5120,1792)):
             return prev(self,x)
+        if len(x)>16:
+            if r8.options.get("CP8_R8_DIRECT") not in ("qa","both"):
+                return prev(self,x)
+            a,sx=per_token_quant_int8(x)
+            out=quant_ops.triton_scaled_mm(a,self.weight,sx,self.weight_scale,x.dtype)
+            if cp8_fusion.audit:
+                ref,bias=prev(self,x)
+                if bias is not None or not torch.equal(out.view(torch.int16),ref.view(torch.int16)):
+                    raise ValueError(("R8 direct WqA",len(a),int((out!=ref).sum())))
+            r8.hits.append("direct_qa")
+            return out,None
         if mode=="joint" and not x.data_ptr()%8:
             a=cp8_r7.empty("qa8",x.shape,x.device,torch.int8)
             sx=cp8_r7.empty("qa8_s",(len(x),1),x.device,torch.float32)
@@ -143,7 +154,9 @@ def hook_ob(cls,mode):
                         raise ValueError(("joint WoB",len(o.quantized),int((o._r8_out!=ref).sum())))
                 r8.hits.append("joint_ob")
                 return o._r8_out
-            return prev(self,o,defer_all_reduce)
+            if (r8.options.get("CP8_R8_DIRECT") not in ("ob","both")
+                    or not isinstance(o,FusedProjectionInput) or len(o.quantized)<=16):
+                return prev(self,o,defer_all_reduce)
         if (not r8.active or not isinstance(o,FusedProjectionInput)
                 or self.attn_tp_size!=1 or defer_all_reduce or o.dtype!=torch.bfloat16
                 or o.quantized.ndim!=2 or o.quantized.shape[1]!=8192

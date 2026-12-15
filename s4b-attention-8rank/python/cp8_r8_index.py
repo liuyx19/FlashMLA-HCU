@@ -110,7 +110,10 @@ def install(layer):
         if mode=="small" and len(x)>16:
             return old(self,x)
         d=joint.get()
-        if d and d.get("pair") is pair and "index" in d:
+        if len(data)==3:
+            z=data[2][:len(x)]
+            r8.hits.append("front_index")
+        elif d and d.get("pair") is pair and "index" in d:
             z=d.pop("index")[:len(x)]
             r8.hits.append("dual_index")
         elif len(x)<=16 and mode in ("hip","tail") and a.data_ptr()%8==0:

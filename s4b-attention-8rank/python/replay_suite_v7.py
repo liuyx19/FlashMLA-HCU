@@ -334,6 +334,9 @@ try:
    if not keep_cache:
     torch.cuda.empty_cache()
   cp8_r7.workspace.clear()
+  if r8_run and os.getenv("CP8_R8_FRONT"):
+   import cp8_r8_graph
+   cp8_r8_graph.programs.clear()
   if keep_cache:
    torch.cuda.empty_cache()
   result_file=outdir/(case_name.replace('/','--')+'--rank%d.json'%rank)

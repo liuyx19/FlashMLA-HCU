@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <hip/hip_runtime.h>
 #include <cstdint>
+#ifdef R8_FINISH
+#include "finish.inc"
+#endif
 
 static __device__ __forceinline__ unsigned key(float x) {
     unsigned u=__float_as_uint(x==0.0f ? 0.0f : x);
@@ -11,7 +14,11 @@ static __device__ __forceinline__ unsigned key(float x) {
 // rows for recomputation when the caller supplies the extended status buffer.
 template<bool track>
 __global__ __launch_bounds__(256) void select512(const float* values, const int* ids,
-                                        const int* lengths, int* out, int* status, int cap) {
+                                        const int* lengths, int* out, int* status, int cap
+#ifdef R8_FINISH
+                                        ,Mapping map
+#endif
+                                        ) {
     int r=blockIdx.x, t=threadIdx.x;
     int len=lengths[r];
     if (len<512 || len>cap) {
@@ -61,13 +68,24 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
         }
         __syncthreads();
     }
+#ifdef R8_FINISH
+    __shared__ int scratch[512];
+#endif
     for (int j=t;j<len;j+=256) {
         if (key(values[base+j])>=prefix) {
             unsigned idx=atomicAdd(&count,1u);
-            if (idx<512) out[r*512+idx]=ids[base+j];
+            if (idx<512) {
+                out[r*512+idx]=ids[base+j];
+#ifdef R8_FINISH
+                scratch[idx]=ids[base+j];
+#endif
+            }
         }
     }
     __syncthreads();
+#ifdef R8_FINISH
+    if (count==512) sort_and_publish(map,r,t,scratch);
+#endif
     if (!t && count!=512) {
         if (count<512) {
             atomicOr(status,16);
@@ -81,6 +99,17 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
     }
 }
 
+#ifdef R8_FINISH
+extern "C" int r8_finish(const float* v,const int* ids,const int* counts,
+                         int* out,int* status,const void* slots,int* pages,int* raw,
+                         int rows,int cap,int bytes,int ps,int rs,hipStream_t s) {
+    if (rows<=0 || cap<512 || !slots || !pages || (bytes!=4 && bytes!=8) ||
+        ps<512 || (raw && rs<512)) return -1;
+    Mapping map{slots,pages,raw,bytes,ps,rs};
+    select512<true><<<rows,256,0,s>>>(v,ids,counts,out,status,cap,map);
+    return hipGetLastError();
+}
+#else
 extern "C" int r7_select(const float* v,const int* ids,const int* counts,
                          int* out,int* status,int rows,int cap,hipStream_t s) {
     if (rows<=0 || cap<512) return -1;
@@ -94,3 +123,4 @@ extern "C" int r7_track(const float* v,const int* ids,const int* counts,
     select512<true><<<rows,256,0,s>>>(v,ids,counts,out,status,cap);
     return hipGetLastError();
 }
+#endif

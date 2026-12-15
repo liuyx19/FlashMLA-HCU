@@ -49,6 +49,7 @@ def measure(run):
 
 
 joint_output = None
+large_fast = None
 
 
 def output(x, weight, angular, bucket, padded, replay):
@@ -93,6 +94,8 @@ def output(x, weight, angular, bucket, padded, replay):
                 return result
         import cp8_r6
         active = cp8_r6.enabled and (not cp8_r6.final or t <= 16 or 512 <= t <= 1025)
+        if cp8_r6.enabled and t>1025 and large_fast and large_fast("oa"):
+            active=True
         tuned = active and (cp8_r6.tuned or cp8_r6.final) and 512 <= t <= 1025
         if tuned:
             bm,bn,bk,waves,stages = tiles["eight" if t < 1024 else "m128k"]

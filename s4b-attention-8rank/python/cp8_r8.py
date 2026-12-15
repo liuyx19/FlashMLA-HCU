@@ -22,6 +22,10 @@ def library(name, symbol, ptrs, ints):
 
 
 def install():
+    if options.get("CP8_R8_FAST"):
+        import cp8_query,cp8_r2
+        cp8_query.large_fast=fast
+        cp8_r2.large_fast=fast
     if options.get("CP8_R8_STRIPE"):
         import cp8_query
         cp8_query.stripe=striped
@@ -29,6 +33,13 @@ def install():
         import cp8_r7
         import cp8_r8_bands
         cp8_r7.batch_publish = cp8_r8_bands.publish
+
+
+def fast(stage):
+    if active and options["CP8_R8_FAST"] in (stage,"both"):
+        hits.append("cached_"+stage)
+        return True
+    return False
 
 
 def striped(args):

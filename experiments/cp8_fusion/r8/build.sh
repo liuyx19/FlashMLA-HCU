@@ -14,9 +14,11 @@ for item in "$@"; do
     fi
     case "${item#dense_}" in
         tail) src="$dir/tail.hip"; flags=() ;;
+        finish) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1) ;;
         safetail) src="$dir/tail.hip"; flags=(-DR8_INTRINSIC=1) ;;
         safejoint) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1) ;;
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
+        front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
         fp8) src="$dir/fp8.hip"; flags=() ;;
         exact) src="$dir/exact.hip"; flags=() ;;
         intrinsic) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1) ;;
@@ -55,8 +57,13 @@ for item in "$@"; do
             esac ;;
         pack_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR7_TAILS=1) ;;
         bin_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR7_TAILS=1) ;;
-        refine_w|refine_w_tails)
+        stage1_w|stage2_w|stage3_w|stage2f_w)
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
+            flags+=("-DR8_STAGE=${item:5:1}")
+            [[ "$item" == stage2f_w ]] && flags+=(-DR8_FENCE=1) ;;
+        refine_w|refine_w_tails|guard_w|guard_w_tails)
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
+            [[ "$item" == guard_* ]] && flags+=(-DR8_GUARD=1)
             [[ "$item" == *_tails ]] && flags+=(-DR7_TAILS=1) ;;
         limit_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVES=3) ;;
         size_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVES=4) ;;

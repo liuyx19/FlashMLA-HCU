@@ -4,6 +4,14 @@
 #include <stdint.h>
 using I2 = int __attribute__((ext_vector_type(2)));
 using I4 = int __attribute__((ext_vector_type(4)));
+#ifdef R8_INDIRECT
+struct LiveWeights {
+    const I2 *a,*b,*idx;
+    const float *as,*bs,*is;
+    const int64_t *pos;
+    const float *freq;
+};
+#endif
 
 template<int K, int N, int Waves, int Unroll, bool Rotate, bool Dual=false>
 __global__ __launch_bounds__(Waves*64)
@@ -13,6 +21,19 @@ void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
              const I2* kw=nullptr,const float* ksw=nullptr,hip_bfloat16* kz=nullptr) {
     constexpr int Groups = K==4096 ? 8 : 1;
     const int lane = threadIdx.x%64, wave = threadIdx.x/64;
+#ifdef R8_INDIRECT
+    // Graph nodes use an address slot, overwritten on the launch stream.
+    if (sw==nullptr) {
+        const LiveWeights *live=reinterpret_cast<const LiveWeights*>(w);
+        if constexpr (K==5120) {
+            w=live->a; sw=live->as;
+        } else {
+            w=live->b; sw=live->bs;
+            kw=live->idx; ksw=live->is;
+            pos=live->pos; f=live->freq;
+        }
+    }
+#endif
     const bool index=Dual && blockIdx.x>=N/16;
     const int c = blockIdx.x*16 + lane%16 - (index?N:0);
     if (index) { w=kw; sw=ksw; out=kz; }

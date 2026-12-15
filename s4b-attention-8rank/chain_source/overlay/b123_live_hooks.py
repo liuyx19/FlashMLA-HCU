@@ -218,9 +218,50 @@ def model_transform(source):
 
         return q, kv
 ''')
-        return head+sep+section+boundary+tail
-    return replace(source,
+        return _r8_front(head+sep+section+boundary+tail)
+    return _r8_front(replace(source,
                    '            q = self._compute_q_b(q_for_wqb, positions, q_out)\n\n        return q, kv\n',
                    '            from b123_live_hooks import query_prepare as _b123_prepare_q\n'
                    '            q = _b123_prepare_q(self,q_for_wqb,positions,q_out,forward_batch)\n'
-                   '\n        return q, kv\n')
+                   '\n        return q, kv\n'))
+
+
+def _r8_front(source):
+    import os
+    if not os.getenv("CP8_R8_FRONT"):
+        return source
+    assert os.getenv("CP8_R8_QA")!="split"
+    head,sep,part=source.partition('    def _forward_prepare(\n')
+    section,boundary,tail=part.partition('\n    def ')
+    assert sep and boundary
+    def change(old,new):
+        nonlocal section
+        assert section.count(old)==1,old
+        section=section.replace(old,new)
+    change("        if self.fuse_wqa_wkv:\n",
+           """        from cp8_r8_graph import start as _r8_start
+        _front = None
+        if (_is_hcu and (not self.use_fused_qk_norm_rope or
+                is_cp_cache_layer_split_deepseek_v4_pool(get_token_to_kv_pool()))):
+            _front = _r8_start(self,x_linear,positions,forward_batch,q_out)
+        if _front is not None:
+            q_lora, qkv_a = _front.q, _front.kv
+        elif self.fuse_wqa_wkv:
+""")
+    change("        else:\n            q_lora, q_for_wqb = self._normalize_q_lora(q_lora)\n",
+           """        else:
+            if _front is None:
+                q_lora, q_for_wqb = self._normalize_q_lora(q_lora)
+            else:
+                q_for_wqb = None
+""")
+    change("                if qkv_a is not None:\n                    kv = qkv_a[..., self.q_lora_rank :]\n",
+           """                if _front is not None:
+                    kv = qkv_a
+                elif qkv_a is not None:
+                    kv = qkv_a[..., self.q_lora_rank :]
+""")
+    for fn in ("self._compute_q_b(q_for_wqb, positions, q_out)",
+               "_b123_prepare_q(self,q_for_wqb,positions,q_out,forward_batch)"):
+        change("q = "+fn+"\n","q = _front.head if _front is not None else "+fn+"\n")
+    return head+sep+section+boundary+tail

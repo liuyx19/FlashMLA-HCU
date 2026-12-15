@@ -70,8 +70,13 @@ void prefix_bound(const float *prefix, const int *ks, const int *ke, float *boun
 }
 
 extern "C" __attribute__((visibility("default")))
+#ifdef R8_GUARD
+int r8_checked(const detail::bf16_t* q, const uint8_t* k, const int* sf, const float* w,
+               const int* lengths, const int* ks, const int* ke,
+#else
 int r7_compact(const detail::bf16_t* q, const uint8_t* k, const int* sf,
                const float* w, const int* ks, const int* ke,
+#endif
                const float *prefix, float *bounds, float *values, int *ids,
                int *counts, int *invalid, int m, int n, int first, int cap,
                int splits, int contiguous, hipStream_t stream) {
@@ -80,7 +85,11 @@ int r7_compact(const detail::bf16_t* q, const uint8_t* k, const int* sf,
 #ifndef R7_TAILS
     if (m%32 || n%128) return -1;
 #endif
+#ifdef R8_GUARD
+    prefix_bound<<<m,256,0,stream>>>(prefix,ks,ke,bounds,values,ids,counts,invalid,first,cap,n,lengths);
+#else
     prefix_bound<<<m,256,0,stream>>>(prefix,ks,ke,bounds,values,ids,counts,invalid,first,cap,n);
+#endif
     auto err=hipGetLastError();
     if (err!=hipSuccess) return err;
     Compact params{bounds,ids,counts,invalid,cap,first};

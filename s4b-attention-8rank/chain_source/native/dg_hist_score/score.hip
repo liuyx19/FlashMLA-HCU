@@ -342,6 +342,10 @@ __device__ __forceinline__ void accum_relu_paired(
     }
 }
 
+#ifdef R8_STAGE
+#include "stagger.inc"
+#endif
+
 // One head of the Q tile via DirectToLDS, in the same even-wrap layout as
 // detail::issue_q_head, with every head-independent part computed once: the
 // buffer resource, per-lane row/column offsets and the wave-uniform M0 LDS
@@ -683,8 +687,12 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
             bf16_mmac_head_interleaved(q_lds[stage], b_reg, c_head, zero_c, first_a, [] {});
             accum_relu_paired(c_out, c_head, w0, w1);
 #else
+#ifdef R8_STAGE
+            staged_dot(q_lds[stage],b_reg,c_head,zero_c,first_a,c_out,c_prev,w_prev0,w_prev1);
+#else
             bf16_mmac_head_interleaved(q_lds[stage], b_reg, c_head, zero_c, first_a,
                                        [&] { accum_relu_paired(c_out, c_prev, w_prev0, w_prev1); });
+#endif
 #pragma unroll
             for (int mu = 0; mu < MTiles; ++mu)
 #pragma unroll

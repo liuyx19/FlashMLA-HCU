@@ -2,9 +2,11 @@
 // R8 conservative high bits of a monotone key. The clamp only coalesces buckets.
 __global__ __launch_bounds__(256)
 void prefix_bound(const float *prefix, const int *ks, const int *ke, float *bounds,
-                  float *values, int *ids, int *counts, int *invalid, int n, int cap, int width) {
+                  float *values, int *ids, int *counts, int *invalid, int n, int cap, int width,
+                  const int *lengths=nullptr) {
     constexpr int bins=1024, replicas=R8_BOUND;
     int row=blockIdx.x, t=threadIdx.x, wave=t/64, lane=t%64;
+    if (!t && lengths && lengths[row]!=ke[row]) atomicOr(invalid,32);
     if (ks[row]!=0 || ke[row]<n || ke[row]>width) {
         if (!t) {
             atomicOr(invalid,4);

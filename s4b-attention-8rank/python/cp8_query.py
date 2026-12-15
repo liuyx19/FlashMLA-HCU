@@ -8,6 +8,7 @@ from cp8_r2 import measure
 screen = os.getenv('CP8_Q_SCREEN', '')
 tested = set()
 hits = 0
+large_fast = None
 
 
 @triton.jit
@@ -66,7 +67,7 @@ def fused(a,b,sa,sb,positions,table,ops):
         pass
     elif cp8_r7.enabled and t >= 2048 and cp8_r7.projection("qb",args[:7],lambda: expand[grid](*args,num_warps=8,num_stages=2)):
         pass
-    elif cp8_r6.enabled and (not cp8_r6.final or t <= 1025):
+    elif cp8_r6.enabled and (not cp8_r6.final or t <= 1025 or (large_fast and large_fast("qb"))):
         cp8_r6.fast(expand,grid,args,7,num_warps=8,num_stages=2)
         cp8_r6.hits.append("expand128" if bk==128 else "expand")
     else:

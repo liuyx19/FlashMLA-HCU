@@ -46,3 +46,15 @@ for mode in ("mixed","up","down","negative","zero","inf","nan"):
                 assert flag&2
             if mode in ("nan","inf"):
                 assert flag&1
+
+for tail in ("","_tails"):
+    op=function("build/libr8_guard_w"+tail+".so","r8_checked",13,6)
+    scores.normal_()
+    for delta in (0,-1):
+        invalid.zero_()
+        lengths=ke.clone()
+        lengths[0]+=delta
+        invoke(op,[q,k,sf,wt,lengths,ks,ke,scores,limit,vals,ids,counts,invalid],
+               [m,n,first,cap,8,0])
+        print("GUARD",tail,delta,int(invalid))
+        assert int(invalid)==(32 if delta else 0)

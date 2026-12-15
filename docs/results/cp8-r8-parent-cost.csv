@@ -1,0 +1,5 @@
+case,count,span,gaps,comm,other,overlap,launch_calls,launch_host,launch_median,correlated,start_minus_return_median,host_wait_event,host_stream_sync,host_copy,host_device_sync_with_probe,dtoh_count,dtoh_bytes,dtoh_device,dtoh_matched,dtoh_before_transfer,copies_bytes
+length-32768-v6-layer0,23,20484.482,16516.826,215.518,3752.139,0.0,22,7861.333,12.8,22,9.262,27.12,0,0,1835.858,0,0,0,0,0,0
+length-32768-v6-layer3,26,38885.443,33659.392,191.039,5035.013,0.0,26,29910.11,12.486,26,192.489,20.0,0,0,2538.344,0,0,0,0,0,0
+length-524288-v6-layer2,156,51029.766,8126.39,2140.635,41768.969,1006.228,150,1683.862,7.98,150,50.613,37.62,0,32221.016,3245.361,4,32,138.076,4,31855.684,2101280
+length-524288-v6-layer24,31,10758.88,9957.791,67.357,733.731,0.0,31,674.875,11.07,31,9.653,12.48,0,0,37.02,0,0,0,0,0,0
