@@ -432,3 +432,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 1433965 是 1432880 的第 0 片，8 例 SWA 数据已收齐。stability.py 增加按实际先后顺序分组的统计。正式 warm 和 clean 共 1152 对，分别以逐卡 JSON 和逐轮表复算 200 次重采样，cmp 逐字节一致。保留缓存先跑 R7 的 264 对降 11.54%，先跑候选的 312 对降 11.72%。
 
 - 1434040 使用与 F 等价的显式开关，TEST=diagnostic8、TRACE=device、ALIGN=1，首例 5 次预热，其他 3 次，单独采集 32768 L0、524288 L2、32768 L3、524288 L24 的八卡时间线。1434054 使用 bench.sbatch counters F，指定先前通过双复制校准的 a02r1n12。4096×65536 校验集合、4096 列采样、16384 列切分，pmc.py JOB CSV --split 收取。旧的 1431932 用修改后的脚本复算文件不变。
+
+- 1433994 尚在等待时复查 a6_live_gate.finish，发现该函数在模型调用后端 Attention 之前会以 core.sparse_page_indices 生成映射。因此修订 postpone.patch，让广播保持原位，映射在索引发布后立即执行。cp8_r8_prefetch.py 的 SHA256 必须是 8e132939f20f96ff26dfd837f3d4e578885de1a1c49edf352cac54e241feb1fe。前版没有运行。

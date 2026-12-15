@@ -196,8 +196,23 @@
 +    publication.set((state[0].layer_id,state[1],stream,func))
 +    r8.hits.append("postpone")
 +    return True
-@@ -127,0 +140,14 @@
+@@ -127,0 +140,29 @@
 +    if r8.options.get("CP8_R8_POSTPONE")=="1":
++        import a6_live_gate as a6
++        remap=a6.finish
++        def after_publish(pool,batch,layer,indices,**kwargs):
++            task=publication.get()
++            if task is None:
++                return remap(pool,batch,layer,indices,**kwargs)
++            owner,req,stream,finish=task
++            if layer!=owner or batch is not req or torch.cuda.current_stream(indices.device)!=stream:
++                raise RuntimeError("extra mapping owner changed")
++            def then_remap():
++                finish()
++                remap(pool,batch,layer,indices,**kwargs)
++                r8.hits.append("postpone_remap")
++            publication.set((owner,req,stream,then_remap))
++        a6.finish=after_publish
 +        forward=impl._forward_attention
 +        def consume(self,q,k,v,layer,forward_batch,compress_ratio,*args,**kwargs):
 +            task=publication.get()
