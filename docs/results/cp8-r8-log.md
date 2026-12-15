@@ -11,8 +11,8 @@
 ```bash
 git status -sb
 sacct -j 1434480,1434482,1434484,1434492,1434493,1434495,1434501,1434504,1434505,1434519,1434683 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmG.csv
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmG.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
 ```
 
@@ -479,3 +479,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 1434495 使用 edges.py 1434495 和 breakdown.py 1434495 分别保存 [G 轨迹](cp8-r8-edgesG.csv) 及[算子表](cp8-r8-breakdownG.csv)。最长 Full 的主机 Indexer 3.379 ms，消费端 Attention 主机区间 28.970 ms，GPU select 29.018 ms。等待已转移，分析以整链路计时为准。
 
 - [1434480 正式主指标](cp8-r8-warmG.csv) 的 JobIDRaw 为 1434486 1434487 1434488 1434580 1434581 1434582 1434628 1434480。accept.py 已生成并复算一致，[逐卡表](cp8-r8-ranks-warmG.csv) 已归档。64 例 543.390 → 473.473 ms，降 12.87%，62/64，556/576，五个长 Full 降 16.21%，L24 降 26.48%。KV 异常 4/4。两例慢于 R7，1434683 另测 16384 L0、L3 及 16385 L0、L3、8192 L0、8193 L3，20/7 预热，27 次计时，不替换原样本。
+
+- 1434501 使用 rows.py、tail_ranks.py 分别复算[逐行](cp8-r8-rowsG.csv)和[逐卡](cp8-r8-tail-ranksG.csv)。六例 1152 次逐卡正式回放中，有效行与快照不同 575 → 578 次，补齐行 912 → 1008 次。warm 的两个有效行异常位置均在 R7 同卡复现。相对本版首轮有效行输出改变 803 → 930 次，所选 KV 内容不变，原生 Attention 自身存在波动。
