@@ -247,3 +247,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1431566](cp8-r8-route-real.csv) 6 例小行 Reindexer 34.677 → 25.944 ms 降 25.18%，索引复核及 391 有效、49 补齐逐位相同；该组合未显著胜过既有小行实现。
 - [1431605](cp8-r8-both.csv) 同时晚提交 SWA 和 A6，加 META、READ。155.324 → 136.203 ms 降 12.31%，最长为 50.293 → 44.333 ms，未超过单独晚提交 A6。1431661 在 joint.patch 基础上追加 page.patch，build/r8page，C 加 META=1 READ=1 MAP=1，直接输出广播所需的两种物理页号类型。
 - 仍待 1431404 正式 C 和 1431615 隔离延后 A6 消融。所有组合均在主库和原 R7 权重加载流程下测试，隔离结果仅作筛选。
+
+### 广播物理页与进一步的并行实验
+
+- [1431661](cp8-r8-page-real.csv) 五例 154.960 → 136.105 ms，降低 12.17%。各 56 次 direct_page、direct_sample、read_both、compact_meta，全部 35 轮较 R7 更快。
+- [1431709](cp8-r8-gate-double.csv) FP32 投影提前，配对首轮对两个版本均调用 bind，预取包装覆盖标志造成重复注册。early_gate 和 gate_unused 同时出现，不采信时延。1431763 在上版的 proj.patch 后加 single.patch（标志移到类上），build/r8single。正式候选无此钩子。
+- 1431788 在 page.patch 后加 deq.patch，build/r8deq，开 DEQ=1，在原 SWA 广播流中提前解量化，同时做工作区身份校验。

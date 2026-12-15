@@ -1,0 +1,8 @@
+--- a/s4b-attention-8rank/python/cp8_r8_gate.py
++++ b/s4b-attention-8rank/python/cp8_r8_gate.py
+@@ -19 +19 @@
+-    if not hasattr(comp,"project_fused") or getattr(cls._forward_prepare,"_r8_gate",False):
++    if not hasattr(comp,"project_fused") or cls.__dict__.get("_r8_gate",False):
+@@ -61 +61 @@
+-    prepare._r8_gate=True
++    cls._r8_gate=True
