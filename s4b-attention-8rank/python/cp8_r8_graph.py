@@ -159,4 +159,7 @@ def start(layer,x,p,batch,q_out):
     if op is not None:
         pair=Int8PerTokenInput(x=graph.q,q=graph.y,scale=graph.sy)
         operand.set((id(op),pair,graph.index))
+    if r8.options.get("CP8_R8_PACK_SMALL")=="1":
+        import cp8_r4
+        cp8_r4.angular_input=(p,torch.view_as_real(table))
     return graph

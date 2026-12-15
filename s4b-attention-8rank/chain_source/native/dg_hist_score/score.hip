@@ -801,6 +801,9 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
             if (row >= num_q_tokens) continue;
             const int start = ks[row];
             const int end = ke[row];
+#ifdef R8_EMIT_8
+#include "emit.inc"
+#else
 #pragma unroll
             for (int nu = 0; nu < NTiles; ++nu) {
 #if defined(R8_RAW) && defined(R7_COMPACT)
@@ -887,6 +890,7 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
                 }
 #endif
             }
+#endif
         }
         // The next Q tile can overwrite stage 0, regardless of
         // the last head's parity. Finish every wave's Q/epilogue DS reads.

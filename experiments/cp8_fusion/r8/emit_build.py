@@ -4,6 +4,8 @@ from pathlib import Path
 
 src,name=sys.argv[1:]
 text=Path(src).read_text()
+text=text.replace('#ifdef R8_EMIT_8\n#include "emit.inc"\n#else\n','')
+text=text.replace('#endif\n        }\n        // The next Q tile','        }\n        // The next Q tile')
 pos=text.index("        // The output has local columns")
 a=text.index("#pragma unroll",pos)
 start=text.index("#pragma unroll",a+1)

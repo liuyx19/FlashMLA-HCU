@@ -1,4 +1,5 @@
 """Exact screen after strided sampling with original-order M19 repairs."""
+import sys
 import torch
 import cp8_compact
 from smoke import function,invoke
@@ -35,7 +36,8 @@ def check(m,n,kind):
     assert torch.equal(raw,permutation.sort().values)
     for rank in ([96,64,48,32] if kind=="normal" else [64]):
         suffix="_tails" if m%32 or n%128 else ""
-        fn=function(f"build/libr8_fast{rank}{suffix}.so","r8_checked",13,6)
+        family="live" if "live" in sys.argv else "fast"
+        fn=function(f"build/libr8_{family}{rank}{suffix}.so","r8_checked",13,6)
         def pack(qp,kp,sp,wp,*args):
             wt=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w
             wt=wt.view(-1,32,32).transpose(1,2).contiguous()

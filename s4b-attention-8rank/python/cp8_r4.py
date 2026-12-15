@@ -259,11 +259,28 @@ def packed(values, angular, order=None, csa=False):
     if csa and cp8_r7.enabled and cp8_r7.options.get("CP8_R7_SPLIT_CSA")=="1":
         kind="split_csa"
         cp8_r7.hits.append("split_csa")
-    rc = library(kind)(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
+    run = library(kind)
+    if kind=="split_csa" and ids.shape[-1]==640:
+        import cp8_r8
+        if cp8_r8.active and cp8_r8.options.get("CP8_R8_STABLE")=="1":
+            run = stable_csa()
+            cp8_r8.hits.append("stable_csa")
+    rc = run(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
                    ids.shape[-1],values['sm_scale'],torch.cuda.current_stream().cuda_stream)
     if rc:
         raise RuntimeError(('cp8_flash_pack',rc))
     return out,scales,mx,lse
+
+
+@lru_cache(None)
+def stable_csa():
+    import cp8_r7,cp8_r8,hashlib
+    path=cp8_r7.build/"libr8_stable_csa.so"
+    cp8_r8.hashes["stable_csa"]=hashlib.sha256(path.read_bytes()).hexdigest()
+    fn=ct.CDLL(str(path)).cp8_csa_pack
+    fn.argtypes=library("split_csa").argtypes
+    fn.restype=ct.c_int
+    return fn
 
 
 def check_packed(x, angular):

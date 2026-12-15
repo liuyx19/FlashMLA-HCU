@@ -233,6 +233,9 @@ try:
     layer=state['layer'];backend=state['backend']
     if r8_run:
      cp8_r8.bind(layer)
+     if os.getenv("CP8_R8_SWA")=="early":
+      import cp8_r8_prefetch
+      cp8_r8_prefetch.install(layer,backend)
     model_modules={name:require_chain_module(value,staged_vendor) for name,value in (
       ('layer',layer),('backend',backend),('pool',backend.token_to_kv_pool),
       ('wo_a',layer.wo_a),('wo_b',layer.wo_b),('compressor',layer.compressor),
@@ -245,6 +248,9 @@ try:
     torch.cuda.reset_peak_memory_stats()
     live_before=torch.cuda.memory_allocated()
    flash_calls_before=source_flash_calls
+   if os.getenv('CP8_R8_EDGES'):
+    import cp8_r8_edges
+    cp8_r8_edges.start(state,flash,scores)
    if os.getenv('CP8_PROFILE'):
     import cp8_r3
     cp8_r3.profile(state['layer'],state['backend'],flash,scores)
@@ -275,6 +281,8 @@ try:
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
    records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
+   if os.getenv('CP8_R8_EDGES'):
+    records[-1]['r8_edges']=cp8_r8_edges.rows(start,wall)
    if tail is not None:
     tail.capture('output',result)
     records[-1]['tail']=tail.data.copy()

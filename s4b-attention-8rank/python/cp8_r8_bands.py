@@ -14,13 +14,16 @@ def auxiliary(device):
     return torch.cuda.Stream(device=device)
 
 
-def screen(weights, tail, original, lengths):
+def screen(weights, tail, original, lengths, rank=None):
     kind = r8.options.get("CP8_R8_SCORE")
     if not kind:
         return original
     if kind not in ("raw_w","pack_w","bin_w","refine_w","guard_w"):
         raise ValueError(kind)
     checked=kind=="guard_w"
+    if rank:
+        assert checked
+        kind={"8":"fast","live":"live"}.get(r8.options.get("CP8_R8_EMIT"),"rank")+str(rank)
     api = r8.library(kind+("_tails" if tail else ""),"r8_checked" if checked else "r7_compact",
                      13 if checked else 12,6)
     def packed(q,k,sf,w,*rest):
@@ -83,6 +86,29 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
     if bins:
         selector=r8.library("bins4","r7_track",5,2)
         r8.hits.append("select_bins4")
+    rank=None
+    spread=False
+    sample=r8.options.get("CP8_R8_SAMPLE")
+    if (sample in ("fine","safe","mild") and width>=61440 and bins
+            and r8.options.get("CP8_R8_SCORE")=="guard_w"
+            and r8.options.get("CP8_R8_FINISH")!="1"):
+        rank={"fine":(64,48,32),"safe":(128,96,64),"mild":(96,64,48)}[sample][
+              0 if width<=65536 else 1 if width<=131072 else 2]
+        selector=r8.library("resample","r7_track",5,2)
+        r8.hits.append("sample_"+str(rank))
+        spread=(r8.options.get("CP8_R8_SPREAD")=="1" and len(bands)==1 and
+                stream==other and not k.data_ptr()%16)
+    keys,scales=k,sf
+    if spread:
+        step_k=(width-16384)//4096
+        keys,scales=torch.empty_like(k),torch.empty_like(sf)
+        move=r8.library("spread","r8_spread",4,2)
+        restore=r8.library("spread","r8_restore",4,2)
+        rc=move(k.data_ptr(),sf.data_ptr(),keys.data_ptr(),scales.data_ptr(),
+                width,step_k,stream.cuda_stream)
+        if rc:
+            raise RuntimeError(("R8 key rearrange",rc))
+        r8.hits.append("spread")
     mapped=(r8.options.get("CP8_R8_FINISH")=="1" and len(bands)==1 and stream==other
             and slots.dtype in (torch.int32,torch.int64) and slots.device==q.device
             and slots.is_contiguous() and all(v.dtype==torch.int32 and v.shape==(offset,512)
@@ -102,7 +128,12 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                       raw.stride(0) if raw is not None else 0,other.cuda_stream)
             r8.hits.append("finish")
         else:
+            if spread:
+                out.fill_(-1)
             rc=fn(*args,len(out),cap,other.cuda_stream)
+            if spread and not rc:
+                rc=restore(out.data_ptr(),ks.data_ptr(),ke.data_ptr(),status.data_ptr(),
+                           len(out),step_k,other.cuda_stream)
         if rc:
             raise RuntimeError(("R8 exact selection",rc))
         # This event also protects device memory allocated by the producer stream.
@@ -123,9 +154,12 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
             split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
         inputs = q[sl],k,sf,weights[sl],ks[sl],ke[sl]
         lens=lengths[sl]
-        filt = screen(inputs[3],tail,compact,lens)
+        filt = screen(inputs[3],tail,compact,lens,rank)
         first = 8192 if width==32768 else 16384
         cap = width//4 if width==32768 else width//8
+        if rank:
+            first=4096
+            cap=max(8192,width//16) if sample!="safe" else cap
         buffers=None
         if r8.options.get("CP8_R8_ARENA")=="1" and len(bands)==1 and stream==other:
             buffers=(base.empty("prefix8",(b-a,first),q.device,torch.float32),
@@ -133,7 +167,8 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                      base.empty("ids8",(b-a,cap),q.device,torch.int32))
         if r8.options.get("CP8_R8_SCORE")=="guard_w":
             lens=None
-        out,status,event = cp8_compact.select(*inputs,base.prefix_score,filt,split,order,
+        screen_inputs=(inputs[0],keys,scales,*inputs[3:]) if spread else inputs
+        out,status,event = cp8_compact.select(*screen_inputs,base.prefix_score,filt,split,order,
                               first,cap,selector=selector,lengths=lens,repair=m19,
                               defer=issue,buffers=buffers)
         queue.append((sl,inputs,out,status,event))
@@ -162,7 +197,7 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                 out.index_copy_(0,subset.long(),fixed)
             else:
                 cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
-            r8.hits.append("ties_"+str(count))
+            r8.hits.append(("repair_" if rank else "ties_")+str(count))
         dst = pages[sl]
         logical = raw[sl] if raw is not None else None
         if (code or not mapped) and not base.publish_hip(out,slots,dst,logical):

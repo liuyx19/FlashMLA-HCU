@@ -54,6 +54,14 @@ def fused(a,b,sa,sb,positions,table,ops):
         cp8_r4.angular_input = positions,torch.view_as_real(table)
     t = len(a)
     import cp8_r7
+    import cp8_r8
+    if (cp8_r8.active and cp8_r8.options.get("CP8_R8_LT") and
+            int(cp8_r8.options["CP8_R8_LT"]) <= t <= 4096):
+        from cp8_r8_lt import project
+        out=project(a,b,sa,sb,positions,table,ops)
+        if out is not None:
+            hits += 1
+            return out
     z = cp8_r7.empty("query",(t,32768),a.device,torch.bfloat16)
     bm,bn = (256,128) if cp8_fusion.round3() and t >= 3072 else (128,256)
     import cp8_r6
