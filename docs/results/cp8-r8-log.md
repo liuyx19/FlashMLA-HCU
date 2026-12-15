@@ -2,17 +2,17 @@
 
 ## 恢复索引
 
-2026-12-15 20 时 18 分。D 已完成保留缓存配对，E 起点 537fc7d。当前隔离实验和作业号见末尾。
+2026-12-15 20 时 40 分。E 发布源码固定于 a3b1ad8。保留缓存 1432872、清缓存 1432876、原始 baseline 1432880 按 afterany 依次执行，均为 0-7%3。三组全部完成前不要修改其代码、运行脚本、配方及所用动态库。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 下列 RAW_IDS 为 D 的 1432422 1432423 1432424 1432478 1432497 1432498 1432548 1432420。65539 已复查，等待分块、选择、读页、Extra 与重复结果，之后固定最终配方并提交三组正式测试。
+3. 取每组独立的 RAW_IDS。下列命令展示 warm，另外两组分别将 warm 换成 clean 和 baseline。1432829 检查新版投影。还需显存、独立入口、KV 和 SWA 专项及汇总。
 
 ```bash
 git status -sb
-sacct -j 1432615,1432655,1432686,1432690,1432745 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmD.csv
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmD.csv
+sacct -j 1432829,1432872,1432876,1432880 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
 ```
 
@@ -362,3 +362,8 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432766](cp8-r8-bits.csv) 编译 bits24 bits36 bits36_tails bits56 bits56_tails，spread live chunk body tight test=ref,bits,bits,ref。32 点通过，前四个普通形状有小收益，262144 列略慢。[指令](cp8-r8-isa-bits.csv) 全有效的 24 版 171 个 VGPR。1432802 E 加 bits.patch，BITS=1，只对四个较小形状切换写回。
 - 增加统一 libraries.sh 和 build.sh release。build/r8rebuild 首次编译缺少 third_party/kerutils，补链接后完成，HYTLASS_ROOT 显式指向工程固定版本。stable_csa 二进制与早期编译字节不同，原路径重编亦不同。用 R7 isa.inspect 和 llvm-objcopy 提取，三份 gfx936 设备的 .text 哈希均为 b34213767c799f6fca464659b7b122694b180d8bfb588bfc5c72fab9078c7143。保留原始已测库。
 - 小行投影在 feefbf4 之后为双投影扩展了内核形参，新建尾部和联合库 tail_v2、joint_v2，用 PROJECTIONS=v2 统一分发。两者与独立目录重建产物的 SHA256 一致，原库保留。[1432817](cp8-r8-stress-v2.csv) stress_tail tail tail_v2，六组投影各 60 个输入，两个实现均通过。1432829 在 build/r8vproj，选 6 个 L24 和三个不同模式的 T8 短尾。
+
+### E 全量验收
+
+- [1432802](cp8-r8-ab-bits.csv) 等待两份 summary.json 刷新后复算。R7 104.779 → 105.164，候选 91.022 → 91.592，四例净慢 0.185 ms。保留原写回。
+- a3b1ad8 冻结 E。CP8_R8_RELEASE=1 CP8_SHARDS=8 CP8_FIRST_WARM=20 WARM=5 REPS=9，数组 0-7%3，time=00:45:00。1432872 使用默认 warm，1432876 的 TEST=clean、afterany:1432872，1432880 的 TEST=baseline、afterany:1432876。三组正式版共享相同 R8 配方。
