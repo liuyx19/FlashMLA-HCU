@@ -1,0 +1,9 @@
+job,case,variant,group,peak_abs,rows,repeated_attention,query,ids,kv,attention,lse,output
+fusion-1432612,length-65539-v6--layer2,r7,pad,2.39453125,1120,0,0,280,280,280,280,280
+fusion-1432612,length-65539-v6--layer2,r7,real,0.02734375,672,332,0,99,0,361,552,144
+fusion-1432612,length-65539-v6--layer2,r8,pad,2.140625,1120,0,0,0,0,0,0,0
+fusion-1432612,length-65539-v6--layer2,r8,real,0.02734375,672,320,0,12,0,319,509,163
+fusion-1432612,length-65539-v6--layer3,r7,pad,2.2421875,1120,0,0,60,60,60,60,60
+fusion-1432612,length-65539-v6--layer3,r7,real,0.0234375,672,225,0,12,0,173,518,113
+fusion-1432612,length-65539-v6--layer3,r8,pad,1.7109375,1120,0,0,0,0,0,0,0
+fusion-1432612,length-65539-v6--layer3,r8,real,0.0234375,672,231,0,0,0,230,493,171

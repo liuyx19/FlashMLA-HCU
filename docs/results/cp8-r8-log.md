@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 20 时 02 分。候选 D 主源码固定于 b31d3c6。D 的保留缓存正式八卡数组 1432420 已验证，当前在独立副本筛查 E。
+2026-12-15 20 时 18 分。D 已完成保留缓存配对，E 起点 537fc7d。当前隔离实验和作业号见末尾。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. D 的 RAW_IDS 为 1432422 1432423 1432424 1432478 1432497 1432498 1432548 1432420。当前复查 65539 短尾及长 Full 分段。还需锁定最终配方、三组正式配对、异常复查、分项报告以及集成建议。
+3. 下列 RAW_IDS 为 D 的 1432422 1432423 1432424 1432478 1432497 1432498 1432548 1432420。65539 已复查，等待分块、选择、读页、Extra 与重复结果，之后固定最终配方并提交三组正式测试。
 
 ```bash
 git status -sb
-sacct -j 1432420,1432558,1432581,1432593 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1432615,1432655,1432686,1432690,1432745 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmD.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmD.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -342,3 +342,14 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432558](cp8-r8-ab-move.csv) 从 CP8_R8_SAMPLE=tight 开始，开关 WIDE_CP，先开后关。R7 154.411 → 154.542 ms，候选 132.572 → 132.183，净改善 0.519 ms，五例都为正，预热与原通信逐位对照。候选 E 以 D 加 tight.patch 和 widecp.patch 为起点，移除调试打印。改为 SAMPLE=tight，WIDE_CP=1，增加正式验收分支命中检查。
 - [1432625](cp8-r8-pull.csv) build.sh pull24 pull36 pull56 both24 both36 both56，另对 36、56 编译 _tails。spread live chunk body tight test=ref,pull,both,ref。32 点均通过。[反汇编](cp8-r8-isa-pull.csv) 非整段内部路径用 177 → 181 或 186 VGPR，零溢出。提前读门槛在 5 个普通宽度均未改善。提前取门槛和边界最长宽度 29.746 ms，原两次 29.740、29.730，放弃。
 - [1432638](cp8-r8-undo.csv) 新编译 undo hold4 hold8 hold12，spread live chunk body tight test=ref,undo,hold4,hold8,hold12,ref。选择同时恢复列号，在筛选遍历中每线程保留前 4、8 或 12 个候选分值的整数序键。48 点均过。最长宽度 hold12 为 29.642 ms，原 29.677 和 29.702。1432655 用 E 加 undo.patch，UNDO=1，先关后开。
+
+### 短尾再现与跨流取页
+
+- [1432581](cp8-r8-ab-fold.csv) 五例 132.879 → 132.416 ms，计入 R7 同组变化净省 0.220 ms，5 例中 3 例净负收益。需要跟踪暂存页表的对象身份和额外校验。仅保留补丁。
+- [1432612](cp8-r8-check65539.csv) 两个 65539 短尾分别 28 次，含 4 次预热。每层每版 672 个有效行观测，最大差两边相同，L2 为 0.02734375、L3 为 0.0234375。Q 与选中 KV 全部不变。有效行相同输入连续调原生 Attention 变化分别 332/320 与 225/231，值得注意的是 R8 相对本版本首轮的最终输出改变次数 163 与 171 高于 R7 的 144 与 113。不能据此声称确定性。每层每版 1120 个补齐行观测，改变次数 280/0 和 60/0。
+- 候选 E 537fc7d。1432686 在独立 build/r8fetch 用 E 和 fetch.patch、FETCH=1，先开后关。压缩写入之后将取页放到副流，Indexer Q 与头权重继续在主流计算，打分前做显式等待。
+
+### CSA 逐位复查和下一步
+
+- 1432690 使用 build/r8move，SAMPLE=tight 和 WIDE_CP=1，CHUNK 从 16384 改为 32768，先开后关。复算 ablate.py 1432690 CP8_R8_CHUNK docs/results/cp8-r8-ab-later.csv 16384。
+- 1432745 用 build/r8repeat，基于 E 和 cp8_r8_repeat.py，TRACE=repeat，WARM=2，REPS=2。四个 N 各取 Full 和 Reuse，首次预热专门在一份固定输入上运行 8 次，逐次回放实际顺序，验证 INT8、尺度、最大值、LSE，再恢复第一次结果。产物用 repeat.py 1432745 docs/results/cp8-r8-repeat.csv 收集，不能作性能样本。

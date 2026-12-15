@@ -1,0 +1,52 @@
+--- a/s4b-attention-8rank/python/cp8_r8_read.py
++++ b/s4b-attention-8rank/python/cp8_r8_read.py
+@@ -4,0 +5,17 @@
++from contextvars import ContextVar
++from functools import lru_cache
++
++
++pending=ContextVar("r8_wait_gather",default=None)
++
++
++@lru_cache(None)
++def reader(device):
++    return torch.cuda.Stream(device=device)
++
++
++def join():
++    streams=pending.get()
++    if streams is not None:
++        streams[0].wait_stream(streams[1])
++        pending.set(None)
+@@ -14 +30,0 @@
+-    from contextvars import ContextVar
+@@ -20,0 +37 @@
++        guard=pending.set(None)
+@@ -23,0 +41,2 @@
++            join()
++            pending.reset(guard)
+@@ -40,0 +60,10 @@
++        stream=torch.cuda.current_stream(cache.device)
++        if r8.options.get("CP8_R8_FETCH")=="1":
++            join()
++            aux=reader(cache.device)
++            aux.wait_stream(stream)
++            pending.set((stream,aux))
++            for value in (cache,slots,k,sf,ks,ss,err):
++                value.record_stream(aux)
++            stream=aux
++            r8.hits.append("side_read")
+@@ -42 +71 @@
+-              n,step,page_size,len(cache),8,torch.cuda.current_stream(cache.device).cuda_stream)
++              n,step,page_size,len(cache),8,stream.cuda_stream)
+@@ -45,0 +75 @@
++            join()
+--- a/s4b-attention-8rank/chain_source/overlay/attention_c2_dense.py
++++ b/s4b-attention-8rank/chain_source/overlay/attention_c2_dense.py
+@@ -20,0 +21,6 @@
++    if os.getenv("CP8_R8_FETCH")=="1":
++        anchor='            weights = indexer.head_weights(x).float().contiguous()\n'
++        assert body.count(anchor)==1
++        body=body.replace(anchor,anchor+'''            import cp8_r8_read
++            cp8_r8_read.join()
++''',1)

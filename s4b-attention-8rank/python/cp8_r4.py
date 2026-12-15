@@ -139,6 +139,9 @@ def flash_to_woa(fn, spec, values, audit):
             print(f"R7_STRESS {torch.distributed.get_rank()} {len(q)} {checks}",flush=True)
         if any(diff):
             raise ValueError(("FlashMLA to WoA mismatch",diff))
+        if csa and os.getenv("CP8_R8_TRACE")=="repeat":
+            import cp8_r8_repeat
+            cp8_r8_repeat.check(values,angular_input,order,(ints,scales,mx,lse))
     prepared = (handle.data_ptr(),ints,scales)
     pack_hits += 1
     return handle,mx,lse

@@ -290,6 +290,9 @@ try:
    delta=(result.float()-reference.float()).abs()
    records.append(dict(iteration=i,warm=i<args.warmup,bitwise_equal=bool(torch.equal(result.contiguous().view(torch.uint8),reference.contiguous().view(torch.uint8))),max_abs=float(delta.max()),finite=bool(torch.isfinite(result).all()),shape=list(result.shape),gpu_event_ms=start.elapsed_time(end),wall_ms=wall_ms))
    records[-1]['source_flashmla_calls']=source_flash_calls-flash_calls_before
+   if os.getenv("CP8_R8_TRACE")=="repeat" and i==0:
+    import cp8_r8_repeat
+    records[-1]['csa_repeats']=cp8_r8_repeat.take()
    if os.getenv('CP8_R8_EDGES'):
     records[-1]['r8_edges']=cp8_r8_edges.rows(start,wall)
    if tail is not None:

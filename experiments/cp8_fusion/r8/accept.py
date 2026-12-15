@@ -71,7 +71,8 @@ def verify(folders,rows,mode):
                 assert len(seq) in (14,29)
                 for i,item in enumerate(seq):
                     assert i==item["iteration"] and item["warm"]==(i<len(seq)-9)
-                    assert not {"stages","tail","r8_edges"} & item.keys() and item["shape"][1]==5120
+                    assert not {"stages","tail","r8_edges","csa_repeats"} & item.keys()
+                    assert item["shape"][1]==5120
                     assert item["finite"] and item["variant"]==variant
                     counts["warm" if item["warm"] else "measured"]+=1
                     state=item.get("persistent_state")
