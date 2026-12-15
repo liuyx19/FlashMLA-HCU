@@ -125,6 +125,9 @@ def install(layer,backend):
         return swa(pool,layer_id,forward_batch)
 
     cls._prefetch_r8=True
+    if r8.options.get("CP8_R8_POSTPONE")=="1":
+        import cp8_r8_publication
+        cp8_r8_publication.install(cls,impl)
     cls._forward_prepare=prepare
     impl._low_ratio_index_topk_extend=earlier
     model.maybe_prefetch_cp_kv_swa=once

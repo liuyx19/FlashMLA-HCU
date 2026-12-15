@@ -210,80 +210,142 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
     if r8.options.get("CP8_R8_DELAY") in ("both","extra"):
         from cp8_r8_prefetch import join
         join()
-    info=([queue[0][3][:2].tolist()] if len(queue)==1 else
-          torch.stack([status[:2] for _,_,_,status,_ in queue]).tolist())
-    if any(code and not (code==8 and 0<count<=32) for code,count in info):
-        if cp8_fusion.audit:
-            print("R8_REJECT",width,info,flush=True)
-        r8.hits.append("batch_fallback")
-        return False
-    for (sl,inputs,out,status,_),(code,count) in zip(queue,info):
-        if code:
-            subset=status[2:2+count]
-            if (unbanded and r8.options.get("CP8_R8_SUBSET")=="1" and out.is_contiguous()
-                    and not (q.data_ptr() | out.data_ptr()) % 16):
-                import cp8_r8_subset
-                cp8_r8_subset.repair(inputs,subset,out,native,base.prefix_score)
-            elif unbanded:
-                qr,wr,low,high=[x.index_select(0,subset) for x in
-                                (inputs[0],inputs[3],inputs[4],inputs[5])]
-                dense=torch.empty((count,width),device=q.device,dtype=torch.float32)
-                rc=base.prefix_score(*[x.data_ptr() for x in (qr,k,sf,wr,low,high,dense)],
-                                     count,width,width,1,1,stream.cuda_stream)
-                if rc:
-                    raise RuntimeError(("single band repair",rc))
-                fixed=torch.empty((count,512),device=q.device,dtype=torch.int32)
-                native(dense,high,out_offsets=low,out_indices=fixed)
-                out.index_copy_(0,subset.long(),fixed)
-            else:
-                if (r8.options.get("CP8_R8_REPAIR")=="1" and out.is_contiguous()
-                        and (inputs[0].data_ptr() | out.data_ptr()) % 16==0):
-                    repair=r8.library("repair","r8_repair",11,4)
-                    size=count*(8328+(width+512)*4)
-                    tmp=torch.empty(size,dtype=torch.uint8,device=q.device)
-                    rc=repair(*[x.data_ptr() for x in (*inputs,subset,out,tmp)],
-                              base.prefix_score,m19,len(out),width,count,size,stream.cuda_stream)
-                    if rc:
-                        raise RuntimeError(("R8 original-order repair",rc))
-                    r8.hits.append("fused_repair")
-                else:
-                    cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
-            r8.hits.append(("repair_" if rank else "ties_")+str(count))
-        dst = pages[sl]
-        logical = raw[sl] if raw is not None else None
-        if (code or not mapped) and not base.publish_hip(out,slots,dst,logical):
+    send=None
+    if (r8.options.get("CP8_R8_HANDOFF")=="1" and joined and not mapped
+            and not unbanded and len(queue)==1 and stream==other
+            and slots.dtype in (torch.int32,torch.int64) and slots.device==q.device
+            and slots.is_contiguous() and out.dtype==torch.int32 and out.is_contiguous()
+            and not (q.data_ptr() | out.data_ptr())%16
+            and all(x.shape==out.shape and x.dtype==torch.int32 and x.device==q.device
+                    and x.stride(1)==1 and 512<=x.stride(0)<2**31//len(q)
+                    for x in (pages,raw) if x is not None)):
+        handoff=r8.library("handoff","r8_handoff",15,6)
+        pub=base.library("publish","r7_publish",4,4)
+        size=8*(8328+4*(width+512))
+        work=torch.empty(size,dtype=torch.uint8,device=q.device)
+        args=(*[x.data_ptr() for x in (*inputs,status,out,work)],
+              base.prefix_score,m19,pub,slots.data_ptr(),pages.data_ptr(),
+              raw.data_ptr() if raw is not None else None,len(q),width,slots.element_size(),
+              pages.stride(0),raw.stride(0) if raw is not None else 0,size,stream.cuda_stream)
+        def send(scratch=work):
+            rc=handoff(*args)
+            if rc<0:
+                raise RuntimeError(("R8 handoff",rc))
+            if rc>8:
+                return False
+            r8.hits.append("native_handoff")
+            base.hits.append("publish_hip")
+            if rc:
+                r8.hits.extend(("fused_repair","repair_"+str(rc)))
+            return True
+
+    def finish():
+        submitted=send is not None and send()
+        info=([[0,0]] if submitted else [queue[0][3][:2].tolist()] if len(queue)==1 else
+              torch.stack([status[:2] for _,_,_,status,_ in queue]).tolist())
+        if any(code and not (code==8 and 0<count<=32) for code,count in info):
+            if cp8_fusion.audit:
+                print("R8_REJECT",width,info,flush=True)
+            r8.hits.append("batch_fallback")
             return False
-        if cp8_fusion.audit:
-            ref = torch.empty_like(dst)
-            raw_ref = torch.empty_like(logical) if logical is not None else None
-            if medium:
-                from r14_attention_m13_live import select
-                m=len(out)
-                dense=torch.empty((m,width),device=q.device,dtype=torch.float32)
-                split,order=cp8_r5.plans.get((m,width,width),(16,0))
-                rc=base.prefix_score(*[x.data_ptr() for x in (*inputs,dense)],
-                                     m,width,width,split,order,stream.cuda_stream)
-                if rc:
-                    raise RuntimeError(("medium score",rc))
-                chosen=torch.empty_like(out)
-                if unbanded:
-                    native(dense,lengths[sl],out_offsets=inputs[4],out_indices=chosen)
+        for (sl,inputs,out,status,_),(code,count) in zip(queue,info):
+            if code:
+                subset=status[2:2+count]
+                if (unbanded and r8.options.get("CP8_R8_SUBSET")=="1" and out.is_contiguous()
+                        and not (q.data_ptr() | out.data_ptr()) % 16):
+                    import cp8_r8_subset
+                    cp8_r8_subset.repair(inputs,subset,out,native,base.prefix_score)
+                elif unbanded:
+                    qr,wr,low,high=[x.index_select(0,subset) for x in
+                                    (inputs[0],inputs[3],inputs[4],inputs[5])]
+                    dense=torch.empty((count,width),device=q.device,dtype=torch.float32)
+                    rc=base.prefix_score(*[x.data_ptr() for x in (qr,k,sf,wr,low,high,dense)],
+                                         count,width,width,1,1,stream.cuda_stream)
+                    if rc:
+                        raise RuntimeError(("single band repair",rc))
+                    fixed=torch.empty((count,512),device=q.device,dtype=torch.int32)
+                    native(dense,high,out_offsets=low,out_indices=fixed)
+                    out.index_copy_(0,subset.long(),fixed)
                 else:
-                    select(native,dense,lengths[sl],inputs[4],chosen,False)
-                post(dense,chosen,inputs[4],slots,ref,raw_ref,False)
-                ok=torch.equal(chosen.sort(1).values,out.sort(1).values)
-            elif joined:
-                ok=True
-                for lo,hi in reference_bands:
-                    sub=slice(lo,hi)
-                    ok &= base.publish(q[sub],kv,weights[sub],ks[sub],ke[sub],lengths[sub],width,
-                                       slots,ref[sub],raw_ref[sub] if raw_ref is not None else None,
-                                       native,post)
-            else:
-                ok = base.publish(inputs[0],kv,inputs[3],inputs[4],inputs[5],lengths[sl],width,
-                                  slots,ref,raw_ref,native,post)
-            if not ok or not torch.equal(ref,dst) or (raw_ref is not None and
-                                                       not torch.equal(logical,raw_ref)):
-                raise ValueError(("R8 band publication",sl))
-        r8.hits.append("medium_band" if medium else "joined_band" if joined else mode+"_band")
-    return True
+                    if (r8.options.get("CP8_R8_REPAIR")=="1" and out.is_contiguous()
+                            and (inputs[0].data_ptr() | out.data_ptr()) % 16==0):
+                        repair=r8.library("repair","r8_repair",11,4)
+                        size=count*(8328+(width+512)*4)
+                        tmp=torch.empty(size,dtype=torch.uint8,device=q.device)
+                        rc=repair(*[x.data_ptr() for x in (*inputs,subset,out,tmp)],
+                                  base.prefix_score,m19,len(out),width,count,size,stream.cuda_stream)
+                        if rc:
+                            raise RuntimeError(("R8 original-order repair",rc))
+                        r8.hits.append("fused_repair")
+                    else:
+                        cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
+                r8.hits.append(("repair_" if rank else "ties_")+str(count))
+            dst = pages[sl]
+            logical = raw[sl] if raw is not None else None
+            if not submitted and (code or not mapped) and not base.publish_hip(out,slots,dst,logical):
+                return False
+            if cp8_fusion.audit:
+                ref = torch.empty_like(dst)
+                raw_ref = torch.empty_like(logical) if logical is not None else None
+                if medium:
+                    from r14_attention_m13_live import select
+                    m=len(out)
+                    dense=torch.empty((m,width),device=q.device,dtype=torch.float32)
+                    split,order=cp8_r5.plans.get((m,width,width),(16,0))
+                    rc=base.prefix_score(*[x.data_ptr() for x in (*inputs,dense)],
+                                         m,width,width,split,order,stream.cuda_stream)
+                    if rc:
+                        raise RuntimeError(("medium score",rc))
+                    chosen=torch.empty_like(out)
+                    if unbanded:
+                        native(dense,lengths[sl],out_offsets=inputs[4],out_indices=chosen)
+                    else:
+                        select(native,dense,lengths[sl],inputs[4],chosen,False)
+                    post(dense,chosen,inputs[4],slots,ref,raw_ref,False)
+                    ok=torch.equal(chosen.sort(1).values,out.sort(1).values)
+                elif joined:
+                    ok=True
+                    for lo,hi in reference_bands:
+                        sub=slice(lo,hi)
+                        ok &= base.publish(q[sub],kv,weights[sub],ks[sub],ke[sub],lengths[sub],width,
+                                           slots,ref[sub],raw_ref[sub] if raw_ref is not None else None,
+                                           native,post)
+                else:
+                    ok = base.publish(inputs[0],kv,inputs[3],inputs[4],inputs[5],lengths[sl],width,
+                                      slots,ref,raw_ref,native,post)
+                if not ok or not torch.equal(ref,dst) or (raw_ref is not None and
+                                                           not torch.equal(logical,raw_ref)):
+                    raise ValueError(("R8 band publication",sl))
+            r8.hits.append("medium_band" if medium else "joined_band" if joined else mode+"_band")
+        return True
+
+    if (r8.options.get("CP8_R8_POSTPONE")=="1" and rank and spread and not mapped
+            and len(queue)==1 and stream==other and pages.shape==(offset,512)
+            and (raw is None or raw.shape==pages.shape)):
+        from cp8_r8_publication import postpone
+        def complete():
+            if finish():
+                return
+            # No second CP prefetch or state mutation on a rejected compact row.
+            # Reconstruct the same dense logits in the original band sequence.
+            from r14_attention_m13_live import select
+            for lo,hi in reference_bands:
+                sl=slice(lo,hi)
+                m=hi-lo
+                split,order=cp8_r5.plans.get((m,width,width),(8 if tail and not medium else 16,0))
+                dense=torch.empty((m,width),device=q.device,dtype=torch.float32)
+                src=q[sl],k,sf,weights[sl],ks[sl],ke[sl],dense
+                rc=base.prefix_score(*[x.data_ptr() for x in src],m,width,width,
+                                     split,order,stream.cuda_stream)
+                if rc:
+                    raise RuntimeError(("R8 deferred dense",rc))
+                chosen=torch.empty((m,512),device=q.device,dtype=torch.int32)
+                if unbanded:
+                    native(dense,lengths[sl],out_offsets=ks[sl],out_indices=chosen)
+                else:
+                    select(native,dense,lengths[sl],ks[sl],chosen,False)
+                post(dense,chosen,ks[sl],slots,pages[sl],raw[sl] if raw is not None else None,False)
+            r8.hits.append("postpone_dense")
+        if postpone(stream,complete):
+            return True
+    return finish()
