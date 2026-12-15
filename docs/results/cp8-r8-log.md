@@ -6,11 +6,11 @@
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 1433871 lt clean、1434040 和 1434126 已核验。继续收集 1433908 ltgraph clean、1433994 postpone warm 和 1434150 lt warm，判断保留配方或继续迭代。
+3. 收集 1434150 lt warm、1434265 ltgraph warm 和 1434311 postpone 组合，按消融判断是否继续更新 F。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126,1434150 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126,1434150,1434265,1434311 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -448,3 +448,7 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [原始清缓存](cp8-r8-baseline.csv) 1432880 的 JobIDRaw 为 1433965 1434032 1434033 1434092 1434118 1434152 1434153 1432880，864.993 → 535.222 ms，降 38.12%，64/64，575/576。两侧第 0 页异常各 4 次。262147 的有效行和补齐行复查见[逐卡结果](cp8-r8-ranks-baseline.csv)及报告。
 - release.py 三组 1536 份 JSON、35 项标识一致，[核验清单](cp8-r8-release.json)。iterations.py 导出 [1728 对](cp8-r8-iterations.csv)，stability.py 用逐卡数据和离线表复算 [5000 次重采样](cp8-r8-stability.csv)，cmp 一致。
 - 1434040 使用 aligned.table("1434040","F") 导出 [F 设备轨迹](cp8-r8-aligned-F-cost.csv) 与[通信明细](cp8-r8-aligned-F-collectives.csv)。[1434126](cp8-r8-pmcF.csv) 用 bench.sbatch counters F 在 a02r1n12 完成三轮，校准通过。pmc.py 1434126 docs/results/cp8-r8-pmcF.csv --split 可复算。
+
+- [1433908](cp8-r8-ab-ltgraph-clean.csv) 清缓存同节点开关图路径，基准 157.401 → 157.652 ms，候选 145.654 → 139.192 ms，校正后净省 6.713 ms，9 例方向一致。各例 56 次 lt_graph 和 lt_qb。1434265 在相同副本用 11 例、保留缓存做 off on 比较。
+- [1433994](cp8-r8-ab-postpone.csv) 五例延期发布的 F 关 → 开为 134.039 → 133.053 ms，R7 同步从 155.427 降至 155.136 ms。校正后节省 0.696 ms，130000 增加 0.180 ms。每例 56 次 postpone、postpone_remap、postpone_consume 一一对应，无回退。
+- 1434311 以 F 的隔离副本 build/r8bridge 加 [bridge.patch](../../experiments/cp8_fusion/r8/bridge.patch)，使用 libr8_handoff.so，仍以 POSTPONE=1 控制。ablate.sbatch postpone off on，保留缓存，五个长 Full，预热 20/5、计时 9。单带不变，合并带在主机等待前准备参数和最多 8 行的备用缓冲。
