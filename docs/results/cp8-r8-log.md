@@ -322,3 +322,10 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432411](cp8-r8-tight-real.csv) 5 长 154.950 → 132.460 ms，降 14.51%，35/35。524288 的增量峰值为 399.87 MiB。[1432430](cp8-r8-widecp.csv) 在 D 加 widecp.patch，WIDE_CP=1，f11r2n15 的 524288 R7 为 73.793 ms，四个 Full 触发，SWA 和 Reuse 不触发。1432491 同一副本切 WIDE_CP。
 - 1432462 使用 D 加 tight.patch，编译 part36 和 part36_tails，SAMPLE=tight、BODY=long，切换 CHUNK=8192 与 16384。用 ablate.py 1432462 CP8_R8_CHUNK docs/results/cp8-r8-ab-earlier.csv 16384 复算。1432473 在独立进程启动 R7 和 D 记录显存。1432513 在 D 加 mapcheck.patch，PROBE_MAP=1，记录全页重映射与逐行物理索引。
 - b31d3c6 固定候选 D。正式保留缓存 1432420 数组的前六片为 1432422 1432423 1432424 1432478 1432497 1432498，余两片须从 sacct 获取。
+
+### 单请求页表与分段并行度
+
+- [1432473](cp8-r8-memoryD.csv) 是 R7、D 各自单独进程的显存对照。131072 L2 的峰值由 4281.89 降至 3279.38 MiB。[1432462](cp8-r8-ab-earlier.csv) 同机把 Extra 启动位置从 16384 提前至 8192，五例扣除对照变化后反而多 0.198 ms。
+- [1432491](cp8-r8-ab-widecp.csv) 在 D 打开 WIDE_CP，三例收益方向不一。1432558 改用 D 加 tight.patch 和 widecp.patch，五个长 Full，按 on off 顺序复查。1432593 使用 spread live chunk body tight splits，单独扫描两次提交的 Query 切分与顺序。补编 part24 便于单独关掉 BODY。
+- [1432513](cp8-r8-mapcheck.csv) 在五个长 Full 的 40 组卡与长度组合上观测到逻辑列号等于 Extra 映射结果。[1432537](cp8-r8-fold.csv) 编译 fold，72 点检查整段槽号、页号边界和唯一性。GPU 端先写状态，再并入已有的 Top-K 回读，满足时复用本次逻辑列号和顺序映射，否则走原页映射。
+- [1432552](cp8-r8-fold-real.csv) 在 D 加 tight.patch 和 fold.patch、SAMPLE=tight、FOLD=1。五例 154.689 → 132.318 ms，降 14.46%，35/35。逐查询和整页映射均命中 280 次。1432581 在相同副本按 off on 单独切换 FOLD。

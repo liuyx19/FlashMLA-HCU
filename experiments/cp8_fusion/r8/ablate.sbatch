@@ -20,6 +20,7 @@ case "$1" in
     meta) flag=CP8_R8_META ;;
     cpg) flag=CP8_R8_CPG ;;
     widecp) flag=CP8_R8_WIDE_CP ;;
+    fold) flag=CP8_R8_FOLD ;;
     repair) flag=CP8_R8_REPAIR ;;
     subset) flag=CP8_R8_SUBSET ;;
     wait) flag=CP8_R8_WAIT ;;

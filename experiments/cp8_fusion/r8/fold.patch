@@ -1,0 +1,92 @@
+--- a/s4b-attention-8rank/python/cp8_r8_prefetch.py
++++ b/s4b-attention-8rank/python/cp8_r8_prefetch.py
+@@ -29,0 +30,3 @@
++                        state=call.get()
++                        if state is not None and r8.options.get("CP8_R8_FOLD")=="1":
++                            state.append(item)
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -210,0 +211,4 @@
++    checked=None
++    if spread and r8.options.get("CP8_R8_FOLD")=="1":
++        import cp8_r8_fold
++        checked=cp8_r8_fold.check(slots,raw,pages,width,queue[0][3])
+@@ -212,0 +217,4 @@
++    if checked is not None and (info[0][0] & 1024):
++        checked=None
++        info[0][0]&=~1024
++        r8.hits.append("fold_skip")
+@@ -253,0 +262,2 @@
++        if checked is not None:
++            checked[0]._reuse=pages,raw,checked[1]
+--- a/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
++++ b/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
+@@ -153,2 +153,6 @@
+-    pool._extra_remapped_indices = installed.remap_indices_to_staging(
+-        indices, pending.selected, pending.page, pending.max_pages, static_selected_pages=True)
++    if hasattr(pending,"_reuse"):
++        import cp8_r8_fold
++        pool._extra_remapped_indices=cp8_r8_fold.consume(pending,indices,installed.remap_indices_to_staging)
++    else:
++        pool._extra_remapped_indices = installed.remap_indices_to_staging(
++            indices, pending.selected, pending.page, pending.max_pages, static_selected_pages=True)
+--- a/s4b-attention-8rank/chain_source/overlay/scnet_module_replay_entry.py
++++ b/s4b-attention-8rank/chain_source/overlay/scnet_module_replay_entry.py
+@@ -509,0 +510,6 @@
++        checked = getattr(indices,"_r8_flat",None)
++        if family=="extra" and checked is not None and checked[0]() is selected:
++            import cp8_r8
++            if cp8_r8.active:
++                cp8_r8.hits.append("fold_flat")
++                return checked[1]
+--- /dev/null
++++ b/s4b-attention-8rank/python/cp8_r8_fold.py
+@@ -0,0 +1,48 @@
++"""Conditional staging-map reuse, limited to one checked CP8 publication."""
++import torch
++import cp8_fusion
++import cp8_r8 as r8
++import weakref
++
++
++def check(slots,raw,pages,width,status):
++    from cp8_r8_prefetch import call
++    state=call.get()
++    if state is None or len(state)!=4:
++        return
++    item=state[3]
++    read,selected=item.read_indices,item.selected
++    if (item.ratio!=2 or item.page!=128 or item.history.start or raw is None
++            or width>262144 or item.max_pages>2**23 or item.max_pages<1
++            or raw.shape!=pages.shape or raw.dtype!=torch.int32 or raw.ndim!=2
++            or raw.shape[1]!=512 or pages.dtype!=torch.int32
++            or read.shape!=(width,) or selected.shape!=((width+127)//128,)
++            or selected.dtype!=torch.int32 or read.dtype!=torch.int32
++            or slots.dtype not in (torch.int32,torch.int64) or len(slots)<width
++            or any(t.device!=status.device or not t.is_contiguous()
++                   for t in (slots,raw,pages,read,selected))):
++        return
++    identity=torch.empty_like(read)
++    seen=read.new_empty(item.max_pages)
++    launch=r8.library("fold","r8_check_slots",6,3)
++    rc=launch(*[t.data_ptr() for t in (slots,read,selected,identity,seen,status)],
++              width,slots.element_size(),item.max_pages,torch.cuda.current_stream(read.device).cuda_stream)
++    if rc:
++        raise RuntimeError(("R8 mapping check",rc))
++    return item,identity
++
++
++def consume(item,indices,fn):
++    src,raw,identity=item._reuse
++    if (src.data_ptr()!=indices.data_ptr() or src.shape!=indices.shape
++            or src.dtype!=indices.dtype or src.stride()!=indices.stride()):
++        return fn(indices,item.selected,item.page,item.max_pages,static_selected_pages=True)
++    result=raw.clone()
++    if cp8_fusion.audit:
++        ref=fn(indices,item.selected,item.page,item.max_pages,static_selected_pages=True)
++        flat=fn(item.read_indices,item.selected,item.page,item.max_pages,static_selected_pages=True)
++        if not torch.equal(ref,result) or not torch.equal(flat,identity):
++            raise ValueError("C2 folded logical slots")
++    item.read_indices._r8_flat=(weakref.ref(item.selected),identity)
++    r8.hits.append("fold_query")
++    return result

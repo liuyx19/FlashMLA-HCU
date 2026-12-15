@@ -22,6 +22,7 @@ for item in "$@"; do
         replay_tie) src="$dir/replay_tie.hip"; flags=() ;;
         repair) src="$dir/repair.hip"; flags=() ;;
         subset) src="$dir/subset.hip"; flags=() ;;
+        fold) src="$dir/fold.hip"; flags=() ;;
         emit4_w|emiteight_w|interior4_w|interioreight_w)
             python3 "$dir/emit_build.py" "$src" "$item"
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)

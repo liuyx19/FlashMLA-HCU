@@ -13,6 +13,9 @@ grid="grid" in sys.argv
 chunk="chunk" in sys.argv
 part_kind="body" if "body" in sys.argv else "part"
 tight="tight" in sys.argv
+split_test="splits" in sys.argv
+plans=[(16,16,-1),(8,16,-1),(32,16,-1),(64,16,-1)]
+plans.extend((16,ns,seq) for ns in (2,4,8,12,16,24,32,64) for seq in (0,1))
 if replay:
     select=function("build/libr8_mark.so","r7_track",5,2)
     scatter=function("build/libr8_replay_tie.so","r8_tie",5,4)
@@ -46,6 +49,9 @@ def check(m,n,kind):
         ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*4
         if tight:
             ranks=[56 if n<=65536 else 36 if n<=131072 else 24]*4
+        if split_test:
+            assert tight
+            ranks=[ranks[0]]*len(plans)
     elif grid:
         ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*12
     else:
@@ -58,15 +64,22 @@ def check(m,n,kind):
         if grid: family="grid"
         fn=function(f"build/libr8_{family}{rank}{suffix}.so","r8_checked",13,6)
         if chunk:
-            cut=(0,8192,16384,32768)[trial]
-            kind_name="part" if tight and n<=65536 else part_kind
+            cut=16384 if split_test else (0,8192,16384,32768)[trial]
+            kind_name="part" if tight and n<=(131072 if split_test else 65536) else part_kind
             part=function(f"build/libr8_{kind_name}{rank}{suffix}.so","r8_chunk",13,8)
             order=int(n==262144)
+            if split_test:
+                early,late,seq=plans[trial]
+                if seq>=0:
+                    order=seq
         def pack(qp,kp,sp,wp,*args):
             wt=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w
             wt=wt.view(-1,32,32).transpose(1,2).contiguous()
             if chunk and cut:
                 packed=(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args[:-1])
+                if split_test:
+                    rc=part(*packed[:-2],early,int(n==262144),4096,cut,args[-1])
+                    return rc or part(*packed[:-2],late,order,cut,n,args[-1])
                 rc=part(*packed,4096,cut,args[-1])
                 return rc or part(*packed,cut,n,args[-1])
             return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
@@ -114,6 +127,10 @@ def check(m,n,kind):
             if not trial:
                 control=(code,rep,lo,hi)
             assert control==(code,rep,lo,hi)
+            if split_test:
+                assert not code
+                print("SPLITS",m,n,early,late,order,rank,lo,hi,rep,measure(run),flush=True)
+                continue
             assert kind=="invalid" or not code
             print("CHUNK",m,n,kind,cut,rank,lo,hi,rep,code,measure(run) if not code else 0,flush=True)
             continue
@@ -121,7 +138,7 @@ def check(m,n,kind):
 
 
 torch.manual_seed(8519)
-for kind in (() if grid else ("under","ties","invalid")):
+for kind in (() if grid or split_test else ("under","ties","invalid")):
     check(32,65536,kind)
 for m,n in ((3962,65000),(4096,65536),(3828,130000),(4096,131072),(4096,262144)):
     check(m,n,"normal")
