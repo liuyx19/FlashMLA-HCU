@@ -1,5 +1,21 @@
 # CP8 第八轮进度与恢复
 
+## 恢复索引
+
+2026-12-15 17 时 38 分（北京时间）。完整可复算的候选 B 见 [64 例](cp8-r8-warmB.csv)，保留缓存的整体、长 Full、Reindexer 分别降低 10.16%、9.01%、26.00%。当前主源码候选 C 固定于 c88c817，正式八卡数组 1431404 正在排队。作业从主源码读取配方及库，数组完成前只在 build 下的独立目录做新试验。不能重编覆盖在用库。
+
+1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
+2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
+3. 筛选目录的配方、补丁和数据见下文。1431615 同节点消融在 build/r8joint，1431661 在 build/r8page，1431709 在 build/r8proj，基于 page.patch 再加 proj.patch、CP8_R8_GATE=1 提前计算压缩器的 FP32 投影。最终还需两组清缓存配对、异常复查、分项报告以及集成建议。
+
+```bash
+git status -sb
+sacct -j 1431404,1431615,1431661,1431709 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmC.csv
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmC.csv
+python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
+```
+
 工作目录 FlashMLA-HCU/build/8rank-baseline/source，分支 opt/cp8-fusion-r8。起点 f5d1fdfa2e0619eeda96a115349d4e601435bdb8，已核对本地和 origin/opt/cp8-fusion-r7。保留默认库和旧分支。
 
 ## 预设统计范围

@@ -1,0 +1,72 @@
+--- a/s4b-attention-8rank/python/cp8_r8.py
++++ b/s4b-attention-8rank/python/cp8_r8.py
+@@ -68,0 +69,3 @@
++    if options.get("CP8_R8_GATE")=="1":
++        import cp8_r8_gate
++        cp8_r8_gate.install(layer)
+--- /dev/null
++++ b/s4b-attention-8rank/python/cp8_r8_gate.py
+@@ -0,0 +1,63 @@
++"""Pipeline the independent FP32 compressor projection, leaving CP order unchanged."""
++from contextvars import ContextVar
++from functools import lru_cache
++
++import torch
++import cp8_fusion
++import cp8_r8 as r8
++
++pending=ContextVar("r8_gate",default=None)
++
++
++@lru_cache(None)
++def stream(device):
++    return torch.cuda.Stream(device=device)
++
++
++def install(layer):
++    cls,comp=type(layer),type(layer.compressor)
++    if not hasattr(comp,"project_fused") or getattr(cls._forward_prepare,"_r8_gate",False):
++        return
++    original=cls._forward_prepare
++    project=comp.project_fused
++    def prepare(self,x,positions,forward_batch,*args,**kwargs):
++        c=self.compressor
++        if (not r8.active or type(c) is not comp or not c.use_fused_gate or self.compress_ratio!=2
++                or not kwargs.get("overlap_layer_split_prefetch")
++                or not forward_batch.forward_mode.is_context_parallel_extend()
++                or not isinstance(x,torch.Tensor) or not 2048<=len(x)<=4096 or x.shape!=(len(x),5120)
++                or not x.is_contiguous() or x.dtype!=torch.bfloat16
++                or torch.cuda.is_current_stream_capturing()):
++            return original(self,x,positions,forward_batch,*args,**kwargs)
++        current=torch.cuda.current_stream(x.device)
++        aux=stream(x.device)
++        aux.wait_stream(current)
++        with torch.cuda.stream(aux):
++            result=project(c,x)
++            event=aux.record_event()
++        data=[c,x,event,result]
++        token=pending.set(data)
++        try:
++            return original(self,x,positions,forward_batch,*args,**kwargs)
++        finally:
++            current.wait_event(event)
++            if data:
++                r8.hits.append("gate_unused")
++            pending.reset(token)
++    def take(self,x):
++        data=pending.get()
++        if (not data or self is not data[0] or x.data_ptr()!=data[1].data_ptr()
++                or x.shape!=data[1].shape or x.stride()!=data[1].stride()):
++            return project(self,x)
++        cur=torch.cuda.current_stream(x.device)
++        cur.wait_event(data[2])
++        val=data[3]
++        val.record_stream(cur)
++        data.clear()
++        if cp8_fusion.audit and not torch.equal(project(self,x).view(torch.int32),val.view(torch.int32)):
++            raise ValueError("FP32 gate projection moved across streams")
++        r8.hits.append("early_gate")
++        return val
++    prepare._r8_gate=True
++    cls._forward_prepare=prepare
++    comp.project_fused=take
