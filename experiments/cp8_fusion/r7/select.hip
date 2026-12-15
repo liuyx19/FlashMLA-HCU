@@ -17,9 +17,15 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
                                         const int* lengths, int* out, int* status, int cap
 #ifdef R8_FINISH
                                         ,Mapping map
+#elif defined(R8_UNDO)
+                                        ,const int* start, const int* stop, int stride
 #endif
                                         ) {
     int r=blockIdx.x, t=threadIdx.x;
+#ifdef R8_UNDO
+    int span=stride<<12;
+    if (!t && (start[r]!=0 || stop[r]<span)) atomicOr(status,128);
+#endif
     int len=lengths[r];
 #ifdef R8_RESAMPLE
     if (len<512 && track) {
@@ -45,6 +51,14 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
     __shared__ unsigned local[256][R8_BINS];
 #endif
     if (!t) { prefix=0; left=512; count=0; }
+#ifdef R8_HOLD
+    unsigned held[R8_HOLD];
+    #pragma unroll
+    for (int i=0;i<R8_HOLD;++i) {
+        int j=t+i*256;
+        held[i]=j<len ? key(values[base+j]) : 0;
+    }
+#endif
     __syncthreads();
     #pragma unroll
     for (int pass=0;pass<4;++pass) {
@@ -59,8 +73,12 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
 #endif
         unsigned p=prefix, rem=left;
         __syncthreads();
+#ifdef R8_HOLD
+        auto add=[&](unsigned v) {
+#else
         for (int j=t;j<len;j+=256) {
             unsigned v=key(values[base+j]);
+#endif
             if ((v&higher)==p) {
 #ifdef R8_BINS
                 if (pass==0) atomicAdd(&local[v>>24][t&(R8_BINS-1)],1u);
@@ -68,7 +86,16 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
 #endif
                     atomicAdd(hist+((v>>shift)&255),1u);
             }
+#ifdef R8_HOLD
+        };
+        #pragma unroll
+        for (int i=0;i<R8_HOLD;++i) {
+            if (t+i*256<len) add(held[i]);
         }
+        for (int j=t+256*R8_HOLD;j<len;j+=256) add(key(values[base+j]));
+#else
+        }
+#endif
         __syncthreads();
 #ifdef R8_BINS
         if (pass==0) {
@@ -125,7 +152,12 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
             unsigned idx=atomicAdd(&count,1u);
 #endif
             if (idx<512) {
+#ifdef R8_UNDO
+                int col=ids[base+j];
+                out[r*512+idx]=col<span ? (col&4095)*stride+(col>>12) : col;
+#else
                 out[r*512+idx]=ids[base+j];
+#endif
 #ifdef R8_FINISH
                 scratch[idx]=ids[base+j];
 #endif
@@ -149,7 +181,15 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
     }
 }
 
-#ifdef R8_FINISH
+#ifdef R8_UNDO
+extern "C" int r8_undo(const float* values,const int* ids,const int* lengths,
+                        int* out,int* status,const int* start,const int* stop,
+                        int rows,int cap,int stride,hipStream_t s) {
+    if (rows<=0 || rows>4096 || cap<512 || stride<2 || stride>64) return -1;
+    select512<true><<<rows,256,0,s>>>(values,ids,lengths,out,status,cap,start,stop,stride);
+    return hipGetLastError();
+}
+#elif defined(R8_FINISH)
 extern "C" int r8_finish(const float* v,const int* ids,const int* counts,
                          int* out,int* status,const void* slots,int* pages,int* raw,
                          int rows,int cap,int bytes,int ps,int rs,hipStream_t s) {

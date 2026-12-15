@@ -2,7 +2,11 @@
 // A lane owns two sets of four scores from the same row. Reserve once in
 // the compact output, preserving absolute column IDs for the final selector.
 static_assert(NTiles == 2 && Tile32x128::KHalfN == 64);
+#ifdef R8_PULL
+const float bound = limits[mu];
+#else
 const float bound = compact.limit[row];
+#endif
 const int left = tile_n + n_block + lane / 16;
 unsigned errors = 0;
 auto mark = [&](auto full) {

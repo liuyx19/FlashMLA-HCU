@@ -335,3 +335,10 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432420 保留缓存](cp8-r8-warmD.csv)。八片 1432422 1432423 1432424 1432478 1432497 1432498 1432548 1432420。64 例 562.419 → 496.900 ms，降 11.65%，63/64、547/576。唯一慢例 16384 L0 增 0.00544 ms。L2 长 154.881 → 133.134 ms，降 14.04%，L24 87.230 → 63.258 ms，降 27.48%。
 - accept.py --verify 复算一致。512 份[逐卡表](cp8-r8-ranks-warmD.csv)，9216 次计时、7040 次预热与 2048 条状态，退回数 0。R7 和 D 各有 4 条 KV 差异，在 4099 与 8193 L2 的 rank 0 第 0 页。最大有效行误差为 0.05078125 和 0.046875。65539 L2 rank 7 与 L3 rank 0 正式轮各有一处 R7 相对快照的最大差为零而 D 非零，前者计入预热两边相同，需结合单独复查。
 - [1432593](cp8-r8-splits.csv) 单卡 100 点与原完整分数、选择集合对照。打分第一段单独从 16 拆分升为 32，5 个宽度均有小收益。第二段在宽度大于 65536 时尝试 12，较短保持 16。最大宽度基准 30.149 ms，第二段用 12 为 30.062 ms。
+
+### 紧凑候选、通信及选择器
+
+- 1432612 用 build/r8earlycp，TRACE=tail、SEPARATE=1，WARM=4、REPS=24，复查 65539 L2/L3。1432615 在该副本上加 tuned.patch，SPLITS=1，32 加 12 或 16，同节点先开后关。
+- [1432558](cp8-r8-ab-move.csv) 从 CP8_R8_SAMPLE=tight 开始，开关 WIDE_CP，先开后关。R7 154.411 → 154.542 ms，候选 132.572 → 132.183，净改善 0.519 ms，五例都为正，预热与原通信逐位对照。候选 E 以 D 加 tight.patch 和 widecp.patch 为起点，移除调试打印。改为 SAMPLE=tight，WIDE_CP=1，增加正式验收分支命中检查。
+- [1432625](cp8-r8-pull.csv) build.sh pull24 pull36 pull56 both24 both36 both56，另对 36、56 编译 _tails。spread live chunk body tight test=ref,pull,both,ref。32 点均通过。[反汇编](cp8-r8-isa-pull.csv) 非整段内部路径用 177 → 181 或 186 VGPR，零溢出。提前读门槛在 5 个普通宽度均未改善。提前取门槛和边界最长宽度 29.746 ms，原两次 29.740、29.730，放弃。
+- [1432638](cp8-r8-undo.csv) 新编译 undo hold4 hold8 hold12，spread live chunk body tight test=ref,undo,hold4,hold8,hold12,ref。选择同时恢复列号，在筛选遍历中每线程保留前 4、8 或 12 个候选分值的整数序键。48 点均过。最长宽度 hold12 为 29.642 ms，原 29.677 和 29.702。1432655 用 E 加 undo.patch，UNDO=1，先关后开。

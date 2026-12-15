@@ -1,0 +1,11 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -118,0 +119,4 @@
++    undo=None
++    if spread and r8.options.get("CP8_R8_UNDO")=="1":
++        undo="hold8" if width<=131072 else "hold12"
++        selector=r8.library(undo,"r8_undo",7,3)
+@@ -154,0 +159,3 @@
++        elif undo:
++            rc=fn(*args,ks.data_ptr(),ke.data_ptr(),len(out),cap,step_k,other.cuda_stream)
++            r8.hits.append(undo)

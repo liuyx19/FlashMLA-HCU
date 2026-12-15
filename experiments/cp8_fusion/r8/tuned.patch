@@ -1,0 +1,12 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -45 +45,8 @@
+-                rc=part(*args,rest[-5],cut,rest[-1])
++                ahead=args
++                if r8.options.get("CP8_R8_SPLITS")=="1" and len(weights)>=1024:
++                    # A short interval needs more CTAs to keep all CUs occupied.
++                    ahead=(*args[:-2],32,args[-1])
++                    if rest[-6]>65536:
++                        args=(*args[:-2],12,args[-1])
++                    r8.hits.append("splits_32_"+str(args[-2]))
++                rc=part(*ahead,rest[-5],cut,rest[-1])

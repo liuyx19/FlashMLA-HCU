@@ -546,6 +546,27 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
         asm volatile("" : "+v"(zero_c));
 
         const int valid_m = MTail ? min(BM, num_q_tokens - tile_m) : BM;
+#ifdef R8_PULL
+        float limits[2];
+        int starts[2],ends[2];
+#pragma unroll
+        for(int mu=0;mu<2;++mu) {
+            int row=tile_m+16*mu+(lane&15);
+            if constexpr (MTail) row=min(row,num_q_tokens-1);
+            limits[mu]=compact.limit[row];
+#if R8_PULL == 2
+#ifdef R8_PREFIX_CTA
+            if constexpr(!Interior)
+#endif
+            {
+                starts[mu]=ks[row];
+                ends[mu]=ke[row];
+                asm volatile("" : "+v"(starts[mu]), "+v"(ends[mu]));
+            }
+#endif
+            asm volatile("" : "+v"(limits[mu]));
+        }
+#endif
 
         floatx4 c_out[MTiles][NTiles];
 #pragma unroll
@@ -809,12 +830,22 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
             const int row = tile_m + mu * 16 + (lane % 16);
             if (row >= num_q_tokens) continue;
 #ifdef R8_EMIT_8
+#if defined(R8_PULL) && R8_PULL == 2
+#ifdef R8_PREFIX_CTA
+            const int start = Interior ? 0 : starts[mu];
+            const int end = Interior ? num_k_tokens : ends[mu];
+#else
+            const int start = starts[mu];
+            const int end = ends[mu];
+#endif
+#else
 #ifdef R8_PREFIX_CTA
             const int start = Interior ? 0 : ks[row];
             const int end = Interior ? num_k_tokens : ke[row];
 #else
             const int start = ks[row];
             const int end = ke[row];
+#endif
 #endif
 #include "emit.inc"
 #else

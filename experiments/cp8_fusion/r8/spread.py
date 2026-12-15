@@ -14,6 +14,7 @@ chunk="chunk" in sys.argv
 part_kind="body" if "body" in sys.argv else "part"
 tight="tight" in sys.argv
 split_test="splits" in sys.argv
+variants=next((a[5:].split(",") for a in sys.argv if a.startswith("test=")),[])
 plans=[(16,16,-1),(8,16,-1),(32,16,-1),(64,16,-1)]
 plans.extend((16,ns,seq) for ns in (2,4,8,12,16,24,32,64) for seq in (0,1))
 if replay:
@@ -52,6 +53,9 @@ def check(m,n,kind):
         if split_test:
             assert tight
             ranks=[ranks[0]]*len(plans)
+        if variants:
+            assert tight and not split_test
+            ranks=[ranks[0]]*len(variants)
     elif grid:
         ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*12
     else:
@@ -64,8 +68,13 @@ def check(m,n,kind):
         if grid: family="grid"
         fn=function(f"build/libr8_{family}{rank}{suffix}.so","r8_checked",13,6)
         if chunk:
-            cut=16384 if split_test else (0,8192,16384,32768)[trial]
-            kind_name="part" if tight and n<=(131072 if split_test else 65536) else part_kind
+            undo=variants[trial] if variants and variants[trial] in ("undo","hold4","hold8","hold12") else ""
+            if undo:
+                merged=function(f"build/libr8_{undo}.so","r8_undo",7,3)
+            cut=16384 if split_test or variants else (0,8192,16384,32768)[trial]
+            kind_name="part" if tight and n<=(131072 if split_test or variants else 65536) else part_kind
+            if variants and variants[trial]!="ref" and not undo:
+                kind_name=variants[trial]
             part=function(f"build/libr8_{kind_name}{rank}{suffix}.so","r8_chunk",13,8)
             order=int(n==262144)
             if split_test:
@@ -87,6 +96,9 @@ def check(m,n,kind):
         if tight and kind!="ties":
             cap=max(4096,n//32)
         def issue(fn,values,ids,used,out,status,cap):
+            if chunk and undo:
+                invoke(merged,[values,ids,used,out,status,ks,ke],[m,cap,stride])
+                return out,status,used,values,ids
             out.fill_(-1)
             invoke(fn,[values,ids,used,out,status],[m,cap])
             invoke(restore,[out,ks,ke,status],[m,stride])
@@ -127,6 +139,10 @@ def check(m,n,kind):
             if not trial:
                 control=(code,rep,lo,hi)
             assert control==(code,rep,lo,hi)
+            if variants:
+                assert kind=="invalid" or not code
+                print("PART",m,n,kind,variants[trial],rank,lo,hi,rep,code,measure(run) if not code else 0,flush=True)
+                continue
             if split_test:
                 assert not code
                 print("SPLITS",m,n,early,late,order,rank,lo,hi,rep,measure(run),flush=True)

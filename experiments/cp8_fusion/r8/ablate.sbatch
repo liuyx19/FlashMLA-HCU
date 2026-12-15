@@ -21,6 +21,8 @@ case "$1" in
     cpg) flag=CP8_R8_CPG ;;
     widecp) flag=CP8_R8_WIDE_CP ;;
     fold) flag=CP8_R8_FOLD ;;
+    splits) flag=CP8_R8_SPLITS ;;
+    undo) flag=CP8_R8_UNDO ;;
     repair) flag=CP8_R8_REPAIR ;;
     subset) flag=CP8_R8_SUBSET ;;
     wait) flag=CP8_R8_WAIT ;;

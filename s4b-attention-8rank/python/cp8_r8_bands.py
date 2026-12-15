@@ -27,7 +27,7 @@ def screen(weights, tail, original, lengths, rank=None, interior=False):
     api = r8.library(kind+("_tails" if tail else ""),"r8_checked" if checked else "r7_compact",
                      13 if checked else 12,6)
     cut=int(r8.options.get("CP8_R8_CHUNK","0"))
-    if cut and (rank in (48,64) or (rank==32 and not tail)) and kind.startswith("live"):
+    if cut and (rank in (36,48,56,64) or (rank in (24,32) and not tail)) and kind.startswith("live"):
         from cp8_r8_prefetch import drain,pending
         family="body" if interior else "part"
         part=r8.library(family+str(rank)+("_tails" if tail else ""),"r8_chunk",13,8)
@@ -106,10 +106,10 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
     rank=None
     spread=False
     sample=r8.options.get("CP8_R8_SAMPLE")
-    if (sample in ("fine","safe","mild") and width>=61440 and bins
+    if (sample in ("fine","safe","mild","tight") and width>=61440 and bins
             and r8.options.get("CP8_R8_SCORE")=="guard_w"
             and r8.options.get("CP8_R8_FINISH")!="1"):
-        rank={"fine":(64,48,32),"safe":(128,96,64),"mild":(96,64,48)}[sample][
+        rank={"tight":(56,36,24),"fine":(64,48,32),"safe":(128,96,64),"mild":(96,64,48)}[sample][
               0 if width<=65536 else 1 if width<=131072 else 2]
         selector=r8.library("resample","r7_track",5,2)
         r8.hits.append("sample_"+str(rank))
@@ -187,6 +187,8 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         if rank:
             first=4096
             cap=max(8192,width//16) if sample!="safe" else cap
+            if sample=="tight":
+                cap=max(4096,width//32)
         buffers=None
         if r8.options.get("CP8_R8_ARENA")=="1" and len(bands)==1 and stream==other:
             buffers=(base.empty("prefix8",(b-a,first),q.device,torch.float32),

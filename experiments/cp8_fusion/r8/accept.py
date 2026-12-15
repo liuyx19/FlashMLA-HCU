@@ -107,6 +107,11 @@ def verify(folders,rows,mode):
             assert hit.get("short_gather")==72,(k,hit)
         if trial.get("CP8_R8_SAMPLE") and k[0]==2 and k[1] in LARGE:
             assert sum(n for name,n in hit.items() if name.startswith("sample_"))==72,(k,hit)
+            if trial["CP8_R8_SAMPLE"]=="tight":
+                rank="56" if k[1]<=131072 else "36" if k[1]<=262144 else "24"
+                assert hit.get("sample_"+rank)==hit.get("live"+rank)==72,(k,hit)
+            if trial.get("CP8_R8_WIDE_CP")=="1":
+                assert hit.get("wide_gather")==72,(k,hit)
             if trial.get("CP8_R8_META")=="1":
                 assert hit.get("compact_meta")==72,(k,hit)
             if trial.get("CP8_R8_MAP")=="1":
