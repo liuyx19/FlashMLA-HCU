@@ -1,0 +1,9 @@
+--- a/s4b-attention-8rank/python/cp8_r8_cpg.py
++++ b/s4b-attention-8rank/python/cp8_r8_cpg.py
+@@ -18 +18,2 @@
+-                or not 1<=len(x)<=16 or x.numel()!=len(x)*512 or not x.is_contiguous()
++                or not 1<=len(x)<=(4096 if r8.options.get("CP8_R8_WIDE_CP")=="1" else 16)
++                or x.numel()!=len(x)*512 or not x.is_contiguous()
+@@ -49 +50 @@
+-        r8.hits.append("short_gather")
++        r8.hits.append("short_gather" if len(x)<=16 else "wide_gather")

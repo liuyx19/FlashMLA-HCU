@@ -19,10 +19,12 @@ case "$1" in
     route) flag=CP8_R8_ROUTE ;;
     meta) flag=CP8_R8_META ;;
     cpg) flag=CP8_R8_CPG ;;
+    widecp) flag=CP8_R8_WIDE_CP ;;
     repair) flag=CP8_R8_REPAIR ;;
     subset) flag=CP8_R8_SUBSET ;;
     wait) flag=CP8_R8_WAIT ;;
     chunk) flag=CP8_R8_CHUNK ;;
+    earlier) flag=CP8_R8_CHUNK ;;
     body) flag=CP8_R8_BODY ;;
     map) flag=CP8_R8_MAP ;;
     *) exit 2 ;;
@@ -31,7 +33,12 @@ test -n "${!flag}"
 for arm in "${2:-off}" "${3:-on}"; do
     (
         case "$arm" in
-            off) unset "$flag" ;;
+            off)
+                if [[ "$1" == earlier ]]; then
+                    export CP8_R8_CHUNK=16384
+                else
+                    unset "$flag"
+                fi ;;
             on) ;;
             *) exit 2 ;;
         esac

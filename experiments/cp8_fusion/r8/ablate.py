@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 
-def compare(job,flag):
+def compare(job,flag,control=None):
     sets=[]
     for key in ("off","on"):
         run=Path(f"../replay-results/fusion-{job}-{key}")
@@ -24,6 +24,9 @@ def compare(job,flag):
         assert row["parent"]=="r7" and row["candidate"]=="r8"
         cfg=json.loads(match["r8_options"])
         value=cfg.pop(flag)
+        if control is not None:
+            assert value!=control
+            cfg[flag]=control
         assert json.loads(row["r8_options"])==cfg
         for run in (row,match):
             assert not run["fallback_bands"] and not any(
@@ -36,7 +39,7 @@ def compare(job,flag):
 
 
 if __name__=="__main__":
-    rows=list(compare(sys.argv[1],sys.argv[2]))
+    rows=list(compare(sys.argv[1],sys.argv[2],*sys.argv[4:]))
     with Path(sys.argv[3]).open("w",newline="") as f:
         csvout=csv.DictWriter(f,fieldnames=rows[0],lineterminator="\n")
         csvout.writeheader()

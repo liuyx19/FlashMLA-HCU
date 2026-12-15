@@ -1,0 +1,28 @@
+--- a/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
++++ b/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
+@@ -134,0 +135,2 @@
++    if os.getenv("CP8_R8_PROBE_MAP"):
++        pool._a6_pending._core=backend.forward_metadata.core_attn_metadata
+@@ -154,0 +157,22 @@
++    if os.getenv("CP8_R8_PROBE_MAP") and pending.ratio==2:
++        import cp8_fusion,cp8_r8
++        if cp8_fusion.audit and cp8_r8.active:
++            core=pending._core
++            raw=core.sparse_raw_indices(pending.ratio)
++            orig=core.sparse_page_indices(pending.ratio)
++            mapped=pool._extra_remapped_indices
++            flat=installed.remap_indices_to_staging(
++                pending.read_indices,pending.selected,pending.page,pending.max_pages,
++                static_selected_pages=True)
++            expect=torch.arange(len(flat),device=flat.device,dtype=flat.dtype)
++            rec=dict(rank=pool.cp_rank,n=stop,p=pending.page,max=pending.max_pages,
++                     unique=len(pending.selected.unique()),count=len(pending.selected),
++                     phys=list(indices.shape),stride=list(indices.stride()),
++                     raw=list(raw.shape),raw_stride=list(raw.stride()),
++                     mapped=list(mapped.shape),typ=str(mapped.dtype),
++                     same=orig.data_ptr()==indices.data_ptr(),zero=int((indices<0).sum()),
++                     identity=int((flat!=expect).sum()),
++                     reused=(int((mapped.reshape(-1)!=raw.reshape(-1)).sum())
++                             if mapped.numel()==raw.numel() else None))
++            import json
++            print("R8_MAP_LAYOUT "+json.dumps(rec),flush=True)

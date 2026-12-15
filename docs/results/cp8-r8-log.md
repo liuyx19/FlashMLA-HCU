@@ -2,7 +2,7 @@
 
 ## 恢复索引
 
-2026-12-15 19 时 24 分。候选 D 主源码自 1b6f1b1 开始，配方待确定是否默认启用完整前缀简化，候选 E 局部筛选中。候选 C 的[完整复算](cp8-r8-warmC.csv) 及[逐卡复核](cp8-r8-ranks-warmC.csv) 均已保存。
+2026-12-15 19 时 43 分。候选 D 主源码固定于 b31d3c6，正式八卡保留缓存数组 1432420 运行中。完成前不得修改所用源码、库和配方。候选 E 的局部试验放在独立副本。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
@@ -10,7 +10,7 @@
 
 ```bash
 git status -sb
-sacct -j 1432342,1432356,1432406,1432411 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1432420,1432462,1432473,1432491,1432513 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -315,3 +315,10 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432389](cp8-r8-tight.csv) 单卡 spread live chunk body tight。build.sh live56 live56_tails part56 part56_tails live36 live36_tails body36 body36_tails live24 body24。将候选容量减半，前缀门槛排名改为 56、36、24。1432411 使用 build/r8body 加 tight.patch，SAMPLE=tight，BODY、CPG、PAD 均为 1。
 
 - [1432342](cp8-r8-ab-body.csv) 开关对照。260000、262144、524288 三例分别净省 -0.080、-0.190、0.814 ms，采用 BODY=long，在压缩宽度超过 131072 时启用。候选 D 的发布配方再加 CPG=1、PAD=1，其余与本节 D 相同。
+
+### 独立重复性与紧阈值
+
+- [1432356](cp8-r8-separate.csv) 九例短尾，独立首轮参考，R7 和 R8 的 4656 个补齐行观测中输出变化分别为 2060 和 0，有效行 KV 变化均为 0。[1432406](cp8-r8-kvD.csv) 六个 L2 问题与对照长度，双方重映射和选择均未读首 128 槽，保留原断言。
+- [1432411](cp8-r8-tight-real.csv) 5 长 154.950 → 132.460 ms，降 14.51%，35/35。524288 的增量峰值为 399.87 MiB。[1432430](cp8-r8-widecp.csv) 在 D 加 widecp.patch，WIDE_CP=1，f11r2n15 的 524288 R7 为 73.793 ms，四个 Full 触发，SWA 和 Reuse 不触发。1432491 同一副本切 WIDE_CP。
+- 1432462 使用 D 加 tight.patch，编译 part36 和 part36_tails，SAMPLE=tight、BODY=long，切换 CHUNK=8192 与 16384。用 ablate.py 1432462 CP8_R8_CHUNK docs/results/cp8-r8-ab-earlier.csv 16384 复算。1432473 在独立进程启动 R7 和 D 记录显存。1432513 在 D 加 mapcheck.patch，PROBE_MAP=1，记录全页重映射与逐行物理索引。
+- b31d3c6 固定候选 D。正式保留缓存 1432420 数组的前六片为 1432422 1432423 1432424 1432478 1432497 1432498，余两片须从 sacct 获取。
