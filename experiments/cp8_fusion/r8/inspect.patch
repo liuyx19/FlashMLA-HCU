@@ -1,0 +1,24 @@
+--- a/s4b-attention-8rank/python/replay_suite_v7.py
++++ b/s4b-attention-8rank/python/replay_suite_v7.py
+@@ -120,0 +121,18 @@
++ global r8_pad
++ if os.getenv("CP8_R8_INSPECT"):
++  cache=state["backend"].forward_metadata.sparse_prefill_cache
++  core=state["backend"].forward_metadata.core_attn_metadata
++  rows=len(values["q"])
++  def flat(t):
++   return t.reshape(-1)[:rows].tolist() if isinstance(t,torch.Tensor) else None
++  def start_of(t):
++   return t.reshape(rows,-1)[:,:2].tolist() if isinstance(t,torch.Tensor) else None
++  assert rows<=16
++  r8_pad=dict(
++   lens=flat(values.get("topk_length")),idx=start_of(values["indices"]),
++   n_kv=len(values["kv"]),real=flat(getattr(cache,"real_query_seq_lens",None)),
++   pos=flat(getattr(cache,"query_pos",None)),core=flat(core.seq_lens_casual),
++   swa_lens=flat(getattr(cache,"c0_combined_lens",None)),
++   swa_ids=start_of(getattr(cache,"c0_combined_indices",None)),
++   qstart=flat(getattr(cache,"query_start_loc",None)),
++   nrows=rows,raw=flat(getattr(core,"c2_sparse_topk_lengths",None)))
+@@ -285,0 +304,2 @@
++   if os.getenv("CP8_R8_INSPECT"):
++    records[-1]["r8_pad"]=r8_pad

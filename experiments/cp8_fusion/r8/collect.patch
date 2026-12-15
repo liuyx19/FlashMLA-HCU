@@ -1,0 +1,17 @@
+--- a/s4b-attention-8rank/python/cp8_r8_cpg.py
++++ b/s4b-attention-8rank/python/cp8_r8_cpg.py
+@@ -20 +20,4 @@
+-                or not is_dsa_prefill_cp_round_robin_split() or hcu.is_allocation_symmetric()):
++                or not is_dsa_prefill_cp_round_robin_split()):
++            if cp8_fusion.audit and r8.active:
++                print("R8_CPG_ROUTE",x.shape,x.dtype,cp_size,chunk_large_output,
++                       is_dsa_prefill_cp_round_robin_split(),flush=True)
+@@ -27,0 +31,4 @@
++            if cp8_fusion.audit:
++                print("R8_CPG_ROUTE",comm.world_size,comm.is_symmetric_memory_enabled(),
++                      bool(comm.pynccl_comm and not comm.pynccl_comm.disabled),
++                      comm.pymscclpp_comm is not None,comm._has_aiter_custom_all_gather(),flush=True)
+@@ -29 +36,2 @@
+-        out=x.new_empty((len(x)*cp_size,*x.shape[1:]))
++        with hcu.use_symmetric_memory(comm,disabled=not hcu.is_allocation_symmetric()):
++            out=x.new_empty((len(x)*cp_size,*x.shape[1:]))

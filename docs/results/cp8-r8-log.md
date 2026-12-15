@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 18 时 14 分（北京时间）。完整可复算的候选 B 见 [64 例](cp8-r8-warmB.csv)，保留缓存的整体、长 Full、Reindexer 分别降低 10.16%、9.01%、26.00%。当前主源码候选 C 固定于 c88c817，正式八卡数组 1431404 正在排队。作业从主源码读取配方及库，数组完成前只在 build 下的独立目录做新试验。不能重编覆盖在用库。
+2026-12-15 18 时 44 分（北京时间）。完整可复算的候选 B 见 [64 例](cp8-r8-warmB.csv)，保留缓存的整体、长 Full、Reindexer 分别降低 10.16%、9.01%、26.00%。当前主源码候选 C 固定于 c88c817，正式八卡数组 1431404 在运行。作业从主源码读取配方及库，数组完成前只在 build 下的独立目录做新试验。不能重编覆盖在用库。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 筛选目录的配方、补丁和数据见下文。1431615 同节点消融在 build/r8joint，1431763、1431788、1431942、1432023 在 build 下的 r8single、r8deq、r8chunk、r8union。最终还需锁定配方、两组清缓存配对、异常复查、分项报告以及集成建议。
+3. C 的前六片为 1432101 1432102 1432103 1432158 1432165 1432166。隔离筛选的分段广播在 build/r8chunk，目前五个长 Full 降 13.28%。最终还需锁定配方、两组清缓存配对、异常复查、分项报告以及集成建议。
 
 ```bash
 git status -sb
-sacct -j 1431404,1431615,1431763,1431788,1431932,1431942,1432022,1432023 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1431404,1432060,1432157,1432177,1432180,1432201 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -272,3 +272,16 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432043](cp8-r8-wg.csv) 单卡 21 点。组内一次取 4、8 个头的权重，4 头连续双行版 4096×65536 为 9.487 ms，原 refine_w 为 9.133。8 头两个版本均超过 10.8 ms。[指令](cp8-r8-isa-wg.csv) 有 200 或 216 字节私有段，不采纳。
 - 1432060 使用 c88c817 加 cpg.patch，C 加 CPG=1，build/r8cpg。单进程组的短行 AllGather 直达和原重排，预热仍与原入口比对。1432099 使用主目录 C，TRACE=tail，3+12 轮跑 32769 和 262147 的 L0、262147 的 L2。
 - [B 的 512 份记录](cp8-r8-ranks-warmB.csv) 用 audit_pairs.py 逐个复算。每份记录同时保留全轮最大差和正式轮差异。正式轮有效行对 R7 配对在 L0、L24 都无差异，L2 和 L3 分别有 1062、1042 对差异。没有任何有效行所在的卡次在 R7 九轮都精确等于快照而 R8 出现差异。补齐有 6 处这种情况。此处的观察单位为一个算例的一张卡。
+
+### 真实开关复查和修复入口
+
+- [1431932](cp8-r8-pmcC.csv) 在首轮有效计数节点上完成校准，读取 1020.316 → 289.141 MiB、写入 330.339 → 111.154 MiB，仅算五核。复核用 pmc.py 1431932 docs/results/cp8-r8-pmcC.csv。
+- [1431615](cp8-r8-ab-delay.csv) 配置相同仅切 DELAY=extra，开关组分别用自己的 R7 配对，五个 Full 的额外收益合计 0.826 ms。四个较小宽度分别约 0.550、0.473、0.256、0.224 ms，最大宽度慢 0.676 ms。1432177 以 page.patch 加 limit.patch，使用 checked_gather 和压缩列数 61440 至 131072 延后提交的形状分发。
+- [1431763](cp8-r8-gate-real.csv) 提前 FP32 投影单次安装，151.922 → 134.136 ms，降 11.71%，无未消费标记。[1431788](cp8-r8-deq-real.csv) SWA 预先解量化，155.260 → 137.107 ms，降 11.69%。没有证据表明这两项可超过 1431661。
+- 1432137 原生 M19 直接返回次序不同，判断失败。[1432144](cp8-r8-repair.csv) 单卡 36 点加入 M19 自身二次比较，原始次序可变，排序后集合和实际发布页逐位相同。repair.hip 只合并重算所需的行收集和写回，沿用原打分和选择库。1432157 为 page.patch 加 fix.patch，CP8_R8_REPAIR=1。
+- 1432060 首例未命中小行通信入口。1432180 在 cpg.patch 加 collect.patch，保留 use_symmetric_memory 分配上下文，根据实际组状态分发。
+
+### 首轮分段广播与异常定位
+
+- [1431942](cp8-r8-chunk-real.csv) 在前 16384 列处理完成前后交叠 A6 侧流，单请求大 Full 155.019 → 134.435 ms，35/35，下降 13.28%。[1432023](cp8-r8-union-real.csv) 整区解量化 154.814 → 138.722 ms 降 10.39%，多做的访存和计算未完全隐藏。保留按需处理。
+- [1432099](cp8-r8-tailC.csv) 用 padding.py --cases。262147 L0 补齐位置两侧的有效槽位数均在 0 与 1 之间波动。262147 L2 的 C 有 420 次补齐观测的索引和 KV 相对第一次出现差异，补齐最大 4.75。R7 与 C 的有效行 Q、索引和 KV 均无变化，对采集峰值均为 0.017578125，同输入重复原生注意力也有不同。1432201 在 C 试验副本应用 inspect.patch，INSPECT=1，检查传给 Attention 的位置、长度、起始索引，4 例各 3+9 轮。

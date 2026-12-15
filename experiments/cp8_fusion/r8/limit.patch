@@ -1,0 +1,16 @@
+--- a/s4b-attention-8rank/python/cp8_r8_prefetch.py
++++ b/s4b-attention-8rank/python/cp8_r8_prefetch.py
+@@ -72 +72 @@
+-                    and int(forward_batch.seq_lens_cpu[0])>=65536)
++                    and 61440<=int(forward_batch.seq_lens_cpu[0])//layer.compress_ratio<=131072)
+--- a/s4b-attention-8rank/python/cp8_r8_read.py
++++ b/s4b-attention-8rank/python/cp8_r8_read.py
+@@ -40 +40 @@
+-        fn=r8.library("gather","r8_gather",7,5)
++        fn=r8.library("checked_gather","r8_gather",7,5)
+@@ -45,0 +46,2 @@
++            if err.item():
++                raise ValueError("Invalid FP4 slot")
+@@ -47 +49 @@
+-            if err.item() or not torch.equal(a,k) or not torch.equal(b,sf):
++            if not torch.equal(a,k) or not torch.equal(b,sf):

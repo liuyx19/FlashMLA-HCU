@@ -1,0 +1,15 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -210 +210,11 @@
+-                cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
++                if r8.options.get("CP8_R8_REPAIR")=="1" and out.is_contiguous():
++                    repair=r8.library("repair","r8_repair",11,4)
++                    size=count*(8328+(width+512)*4)
++                    tmp=torch.empty(size,dtype=torch.uint8,device=q.device)
++                    rc=repair(*[x.data_ptr() for x in (*inputs,subset,out,tmp)],
++                              base.prefix_score,m19,len(out),width,count,size,stream.cuda_stream)
++                    if rc:
++                        raise RuntimeError(("R8 original-order repair",rc))
++                    r8.hits.append("fused_repair")
++                else:
++                    cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)

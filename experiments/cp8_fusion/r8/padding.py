@@ -6,10 +6,10 @@ import csv
 import sys
 
 
-def stats(job):
+def stats(job,case="length-262147-v6--layer2"):
     folder=Path("../replay-results")/f"fusion-{job}"
     assert (folder/"summary.json").exists()
-    paths=sorted(folder.glob("length-262147-v6--layer2--rank*.json"))
+    paths=sorted(folder.glob(case+"--rank*.json"))
     assert len(paths)==8
     agg={}
     opts=None
@@ -25,8 +25,10 @@ def stats(job):
                 assert rec["finite"]
                 diag=rec["tail"]
                 n=rec["real_rows"]
-                assert n==3
+                assert n==3 if case=="length-262147-v6--layer2" else 0<=n<=len(diag["output"])
                 for label,index in (("real",slice(n)),("pad",slice(n,None))):
+                    if not diag["output"][index]:
+                        continue
                     key=(rec["variant"],rec["slot"],label)
                     a=agg.setdefault(key,Counter())
                     g=rec["capture_"+label]
@@ -44,6 +46,20 @@ def stats(job):
 
 
 if __name__=="__main__":
+    if sys.argv[1]=="--cases":
+        job=sys.argv[2]
+        folder=Path("../replay-results")/f"fusion-{job}"
+        cases=sorted(p.name.split("--rank")[0] for p in folder.glob("*--rank0.json"))
+        rows=[dict(case=case,**r) for case in cases for r in stats(job,case)]
+        assert rows and len(rows)==8*len(cases)
+        for r in rows:
+            print(*[r[k] for k in ("case","variant","slot","group","rows","peak",
+                    "identical_input_repeat_diffs","query","ids","kv","attention","output")])
+        with Path(sys.argv[3]).open("w",newline="") as f:
+            w=csv.DictWriter(f,fieldnames=rows[0],lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows)
+        sys.exit(0)
     rows=[r for job in sys.argv[1:] for r in stats(job)]
     assert len(rows)==8*(len(sys.argv)-1)
     for r in rows:

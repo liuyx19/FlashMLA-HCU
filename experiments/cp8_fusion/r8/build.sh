@@ -20,6 +20,7 @@ for item in "$@"; do
         resample) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4) ;;
         mark) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4 -DR8_MARK_SHORT=1) ;;
         replay_tie) src="$dir/replay_tie.hip"; flags=() ;;
+        repair) src="$dir/repair.hip"; flags=() ;;
         emit4_w|emiteight_w|interior4_w|interioreight_w)
             python3 "$dir/emit_build.py" "$src" "$item"
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
