@@ -12,6 +12,7 @@ set -eo pipefail
 case "$1" in
     swa) flag=CP8_R8_SWA ;;
     lt) flag=CP8_R8_LT ;;
+    ltgraph) flag=CP8_R8_LTGRAPH ;;
     emit) flag=CP8_R8_EMIT ;;
     tie) flag=CP8_R8_TIE ;;
     delay) flag=CP8_R8_DELAY ;;

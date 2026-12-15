@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 21 时 59 分。F 的代码提交为 0200990。保留缓存 1433203 全部完成并复算，552.696 → 488.581 ms，降 11.60%。1432876 清缓存、1432880 原始对照已解除暂停并依序排队。后两组仅作业名仍保留 E，实际从 F 的 recipe.sh 加载。勿改动计时所用源码和库。
+2026-12-15 22 时 48 分。F 代码 0200990。已完成正式 warm 1433203 和 clean 1432876 的复算。1432880 为原始基线逐轮清缓存组，作业名带 E，但与 clean 同样在开跑时动态加载 F。等待完成后核对配置及所有哈希。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 已归档保留缓存、KV、显存。剩余诊断 1433215 单独入口、1433217 分段、1433511 两类短尾，另有 1433454 提前登记等待的隔离实验。按报告复算清缓存、baseline 和三组交叉核验。
+3. 已归档各项独立诊断。追加消融 1433871 对应 lt，1433908 对应 ltgraph，均为 TEST=clean。用 ablate.py 收取并检查，后续根据结果决定是否再试。交付前按报告三组交叉核对、导出迭代、重采样、更新总表与恢复状态。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433215,1433217,1433454,1433511 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433511,1433871,1433908 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -417,3 +417,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - [1433739](cp8-r8-handoff.csv) build.sh handoff，bench.sbatch handoff。将 8 字节状态回读、按需执行原打分及 M19、调用原始页发布放在一个 HIP 主机入口，保留错误与退回信号。非并列、并列、候选不足或溢出标志、非法区间、超出暂存容量等 84 点均通过。15 个无并列的可发布配置耗时均值 0.36334 → 0.33038 ms。拒绝分支未改写选择或索引输出。
 - 1433778 在 F 独立副本 build/r8handoff 加 [handoff.patch](../../experiments/cp8_fusion/r8/handoff.patch)，HANDOFF=1，ablate.sbatch handoff off on。260000、262144、524288 L2，CP8_FIRST_WARM=8 WARM=3 REPS=7。预留最多 8 个修复行，超过后回原处理。各环节其余配置不变。
+
+- 1432876 [逐轮清缓存正式组](cp8-r8-clean.csv) 从 591.725 降至 536.868 ms，降 9.27%，[逐卡表](cp8-r8-ranks-clean.csv) 复算通过。两侧各有 4 次已知第 0 页差异。262147 L2 卡 4 的有效行在 R7 九轮均等于快照，F 有 3 次差异，峰值 0.01611328125。14 个慢例均为大行 SWA 和 Reuse。
+- [1433778](cp8-r8-ab-handoff.csv) 同一节点关 → 开三例 94.002 → 93.837 ms，对应 R7 111.800 → 111.843，净收益 0.209 ms。保留实验。
+- 对清缓存下的显存分配做追加消融。trial.sbatch 新增 TEST=clean，沿用 run.sh 的清缓存逻辑。1433871 使用 build/r8twin 的 F，ablate.sbatch lt off on，1433908 在独立副本 build/r8ltgraph 加 [ltgraph.patch](../../experiments/cp8_fusion/r8/ltgraph.patch)，ablate.sbatch ltgraph on off，均为 10/3 次预热、7 次测量。32768、130000、260000 L0 与 L3，131072、262144、524288 L2。图只绑定暂存地址，每轮重填输入、权重及两份尺度。
+
+- [1433511](cp8-r8-rowsF.csv) F 的六例短尾每例 4+24 轮。65539 L2 卡 6 误差非零 R7 11 次、F 5 次，最高均 0.02734375。262147 L2 卡 4 分别 13、9 次，最高均 0.017578125。每版 3136 次有效行观测，Q 和 KV 相对首轮变化均为零。7616 个补齐行观测的所选 KV 及输出变化从 1834 次降到零。

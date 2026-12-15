@@ -16,7 +16,12 @@ for key in "${!CP8_@}"; do
     esac
 done
 source experiments/cp8_fusion/r7/recipe.sh
-export CP8_PAIR=r7,r8 CP8_R7_KEEP_CACHE=1 CP8_SHARD=0
+export CP8_PAIR=r7,r8 CP8_SHARD=0
+case "${CP8_R8_TEST:-warm}" in
+    warm) export CP8_R7_KEEP_CACHE=1 ;;
+    clean) unset CP8_R7_KEEP_CACHE ;;
+    *) exit 2 ;;
+esac
 if [[ "${CP8_R8_TRACE:-}" == tail ]]; then export CP8_TAIL=1; fi
 if [[ "${CP8_R8_TRACE:-}" == kv ]]; then export CP8_R7_KV=1; fi
 source ../../../experiments/flashmla8rank_baseline/native_env.sh

@@ -1,0 +1,44 @@
+--- a/s4b-attention-8rank/python/cp8_r8_lt.py
++++ b/s4b-attention-8rank/python/cp8_r8_lt.py
+@@ -8,0 +9,30 @@
++records={}
++
++
++def captured(src,ops):
++    stream=torch.cuda.current_stream(src[0].device)
++    if stream==torch.cuda.default_stream(src[0].device):
++        return None
++    key=(stream.device,stream.cuda_stream,tuple(tuple(x.shape) for x in src))
++    plan=records.get(key)
++    if plan is None:
++        # Prime the vendor runtime outside capture. Capture only the fixed-shape
++        # LT call, never a real input address or a pointer to the rotary table.
++        a,b,sa,sb=src
++        ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)
++        stage=[torch.empty_like(x) for x in src]
++        graph=torch.cuda.CUDAGraph()
++        graph.capture_begin(capture_error_mode="thread_local")
++        try:
++            fixed=ops.blaslt_scaled_mm(stage[0],stage[1],scale_a=stage[2],scale_b=stage[3],
++                                       out_dtype=torch.bfloat16,bias=None)
++        finally:
++            graph.capture_end()
++        records[key]=plan=(graph,stage,fixed)
++    graph,stage,fixed=plan
++    torch._foreach_copy_(stage,src)
++    graph.replay()
++    r8.hits.append("lt_graph")
++    return fixed
++
++
+@@ -20 +50,3 @@
+-        out=ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)
++        out=captured([a,b,sa,sb],ops) if r8.options.get("CP8_R8_LTGRAPH")=="1" else None
++        if out is None:
++            out=ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)
+--- a/s4b-attention-8rank/python/replay_suite_v7.py
++++ b/s4b-attention-8rank/python/replay_suite_v7.py
+@@ -356,0 +357,3 @@
++  if r8_run and os.getenv("CP8_R8_LTGRAPH")=="1":
++   import cp8_r8_lt
++   cp8_r8_lt.records.clear()
