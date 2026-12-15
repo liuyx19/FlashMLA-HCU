@@ -18,7 +18,7 @@ def union(ops):
 def capture(p):
     events=[x for x in json.loads(p.read_bytes())["traceEvents"] if x.get("ph")=="X"]
     if p.parent.name.startswith("rank"):
-        region,=[e for e in events if e.get("name")=="r8_measured"]
+        region,=[e for e in events if e.get("name")=="r8_measured" and e.get("cat")=="user_annotation"]
         lo,hi=region["ts"],region["ts"]+region["dur"]
         events=[x for x in events if lo<=x["ts"]<=hi]
     return events

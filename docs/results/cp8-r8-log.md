@@ -141,3 +141,9 @@
 - 修正单行参照别名后，[1430281](cp8-r8-front-local.csv) 所有命中 CP 和非 CP 图。7 例 39.720 → 31.481 ms，63/63。L24 四例降 24.44%。四种 T 都验证了 QKV、归一化、量化、主 Q 及可选 Indexer Q。262147 L2 峰值未超过两边的 2.78125。短尾消融 1429777、1429716、1430237、1430254、1430264、1430274、1430261、1430310、1430205 顺序见 [padding](cp8-r8-padding.csv)。
 - B 使用 experiments/cp8_fusion/r8/recipe.sh。相对 A 改 guard_w、BINS=4、FAST=both、FRONT=graph、FRONT_LOCAL=1。单独入口 CP8_VARIANT=r8final，默认保留缓存，清缓存加 CP8_CLEAR_CACHE=1。配对入口 CP8_R8_RELEASE=1 配 CP8_R8_TEST=warm、clean、baseline。
 - [1430331](cp8-r8-trial-timeline.csv) 单卡插桩在同步上严重偏斜，[最长 Full 仅一次 8 字节 DtoH](cp8-r8-trial-cost.csv)。不能把诊断通信时长用于比较。1430357、1430358 改为八卡同步后各自采样。1430329 九例大行组合，1430339 分段事件。
+
+### B 的大行消融和同步采样
+
+- [1430329](cp8-r8-bchain.csv) 9 例大行组合降 8.46%，6 个 Full 172.919 → 157.568 ms，42/42，未回退。[1430339](cp8-r8-stagesB.csv) 分段事件，130000 和 524288 的 Full 分带部分为 8.27 和 31.9 ms，此外均有约 13 ms。
+- aligned.py 1430357 1430358，核验 r8_measured 同步后八张卡各一次。比较 [R7](cp8-r8-aligned-r7-cost.csv) 和 [B](cp8-r8-aligned-r8-cost.csv)，524288 Full 各卡单项中位数，Score 32.03 → 29.98 ms，前缀直方图 2.06 → 0.63 ms，选择 0.81 → 0.55 ms。[R7 通信](cp8-r8-aligned-r7-collectives.csv) 和 [B 通信](cp8-r8-aligned-r8-collectives.csv) 包括等待，插桩本身会放大跨卡偏斜，不能当作实际通信净收益。
+- 1430360 为 B 首个全量保留缓存配对，8 分片并发 3。等待期间继续独立微基准、正确性复查和热点归因。
