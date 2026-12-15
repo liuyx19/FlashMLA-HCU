@@ -5,8 +5,10 @@ import cp8_compact
 from smoke import function,invoke
 from test_compact import inputs,original,measure
 
-spread=function("build/libr8_spread.so","r8_spread",4,2)
-restore=function("build/libr8_spread.so","r8_restore",4,2)
+library=next((a[8:] for a in sys.argv if a.startswith("restore=")),"spread_twin")
+assert library in ("spread","spread_twin","spread_bound")
+spread=function(f"build/libr8_{library}.so","r8_spread",4,2)
+restore=function(f"build/libr8_{library}.so","r8_restore",4,2)
 select=function("build/libr8_resample.so","r7_track",5,2)
 replay="replay" in sys.argv
 grid="grid" in sys.argv

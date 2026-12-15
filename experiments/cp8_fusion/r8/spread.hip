@@ -18,7 +18,13 @@ __global__ void rearrange(const Pack* __restrict__ k,const int* __restrict__ sf,
     shuffled[i]=k[src*4+(i&3)];
     if (!(i&3)) scales[i>>2]=sf[src];
 }
-__global__ void restore(int* selected,const int* start,const int* stop,int* status,
+#ifdef R8_TWIN
+constexpr int RestoreThreads=256;
+#else
+constexpr int RestoreThreads=512;
+#endif
+__global__ __launch_bounds__(RestoreThreads)
+void restore(int* selected,const int* start,const int* stop,int* status,
                         int stride) {
     int row=blockIdx.x, i=row*512+threadIdx.x;
     const int span=stride<<12;
@@ -26,8 +32,11 @@ __global__ void restore(int* selected,const int* start,const int* stop,int* stat
     // Do not read an unfilled/overflowed row or the tail of a boundary tie.
     // The selector marks rows for repair. The driver initializes the temporary
     // selection before launch, and repair replaces every uncertain row.
-    int j=selected[i];
-    if(j>=0 && j<span) selected[i]=physical(j,span,stride);
+    #pragma unroll
+    for(int off=0;off<512;off+=RestoreThreads) {
+        int j=selected[i+off];
+        if(j>=0 && j<span) selected[i+off]=physical(j,span,stride);
+    }
 }
 extern "C" int r8_spread(const Pack* k,const int* sf,Pack* out,int* scales,
                          int n,int stride,hipStream_t stream) {
@@ -38,6 +47,6 @@ extern "C" int r8_spread(const Pack* k,const int* sf,Pack* out,int* scales,
 extern "C" int r8_restore(int* selected,const int* start,const int* stop,int* status,
                           int m,int stride,hipStream_t stream) {
     if (stride<2 || stride>64 || m<=0 || m>4096) return -1;
-    restore<<<m,512,0,stream>>>(selected,start,stop,status,stride);
+    restore<<<m,RestoreThreads,0,stream>>>(selected,start,stop,status,stride);
     return hipGetLastError();
 }

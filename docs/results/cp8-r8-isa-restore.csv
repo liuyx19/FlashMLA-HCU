@@ -1,0 +1,7 @@
+lib,symbol,sha256,vgpr_count,sgpr_count,vgpr_spill_count,sgpr_spill_count,private_segment_fixed_size,group_segment_fixed_size,v_mmac,s_waitcnt,s_barrier,ds_read,ds_write,buffer_load,global_load
+libr8_spread,_Z9rearrangePK4PackPKiPS_Piii,f09a36634b772747535370b1a872d9c75f92900ccf86f388dde1845a17029090,10,12,0,0,0,0,0,5,0,0,0,0,2
+libr8_spread,_Z7restorePiPKiS1_S_i,f09a36634b772747535370b1a872d9c75f92900ccf86f388dde1845a17029090,4,22,0,0,0,0,0,4,0,0,0,0,1
+libr8_spread_bound,_Z9rearrangePK4PackPKiPS_Piii,5230a074084c745688fa0fc003e38cf8e9cc184c0e5acea068a113106234670f,10,12,0,0,0,0,0,5,0,0,0,0,2
+libr8_spread_bound,_Z7restorePiPKiS1_S_i,5230a074084c745688fa0fc003e38cf8e9cc184c0e5acea068a113106234670f,4,22,0,0,0,0,0,4,0,0,0,0,1
+libr8_spread_twin,_Z9rearrangePK4PackPKiPS_Piii,ba2a6d77aedd8ce3406df7780a514b5c783545a4177779598c36af44117d3623,10,12,0,0,0,0,0,5,0,0,0,0,2
+libr8_spread_twin,_Z7restorePiPKiS1_S_i,ba2a6d77aedd8ce3406df7780a514b5c783545a4177779598c36af44117d3623,4,22,0,0,0,0,0,5,0,0,0,0,2

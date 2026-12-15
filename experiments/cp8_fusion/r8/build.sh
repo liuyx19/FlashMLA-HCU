@@ -81,7 +81,10 @@ for item in "$@"; do
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
         front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
         ceil) src="$dir/ceil.hip"; flags=() ;;
-        spread) src="$dir/spread.hip"; flags=() ;;
+        spread|spread_bound|spread_twin)
+            src="$dir/spread.hip"; flags=()
+            [[ "$item" == spread_twin ]] && flags+=(-DR8_TWIN=1) ;;
+        order512) src="$dir/order512.hip"; flags=() ;;
         gather|checked_gather) src="$dir/gather.hip"; flags=() ;;
         lt_plan) src="$dir/lt_plan.hip"; flags=(); link=(-L"$ROCM_PATH/lib" -lhipblaslt) ;;
         stable_csa)

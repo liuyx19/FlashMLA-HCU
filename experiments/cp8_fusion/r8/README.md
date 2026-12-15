@@ -42,6 +42,7 @@ env -u CP8_R8_TRACE CP8_R8_RELEASE=1 CP8_R8_TEST=warm CP8_SHARDS=8 CP8_FIRST_WAR
 |EARLY、LT、FAST|大行 Q 副流、hipBLASLt 分发门槛、已编译的 Triton 启动参数|
 |BANDS_MODE、MEDIUM、JOIN|紧凑带批处理、中等宽度入口和大宽度拆分|
 |SCORE、BINS、EMIT、SAMPLE、SPREAD|门槛、精确选择与发布前校验。取消 SAMPLE 会回到长前缀原序，需同时关闭 READ|
+|RESTORE、PROJECTIONS|发布版固定为 twin、v2。列号恢复每组 256 线程，每线程处理两个位置。bound 仅用于已另编译显式 512 线程上限的对照试验。旧版 spread 不用于验收|
 |READ、REPAIR、SUBSET、BODY|FP4 双布局、分带和单带边界行重算、完整前缀内核|
 |META、MAP、SWA、DELAY、CHUNK、WAIT|压缩页元数据、映射及 SWA 与 Extra 通信时机。MAP 依赖 META，分段依赖延后预取和采样筛选|
 |CPG、WIDE_CP|原 CP8 组直接 AllGather，后者把适用范围由 T≤16 扩大至 T≤4096|

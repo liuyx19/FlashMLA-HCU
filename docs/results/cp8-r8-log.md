@@ -2,17 +2,17 @@
 
 ## 恢复索引
 
-2026-12-15 20 时 55 分。E 发布源码固定于 a3b1ad8。保留缓存 1432872、清缓存 1432876、原始 baseline 1432880 按 afterany 依次执行。前六片原始 ID 1432906 1432907 1432908 1432973 1432981 1432982。三组完成前保持源码、运行脚本、配方及动态库不变。
+2026-12-15 21 时 09 分。重要：E 的 restore 未显式声明 512 线程，日志有超上限警告，E 的保留缓存 1432872 只存 warmE。已执行 scontrol hold 1432876，清缓存需在 F 验证并固定后 scontrol release 1432876。1432880 原始 baseline 自动等清缓存。不要遗漏恢复。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 每组分别取 RAW_IDS，执行下列 warm 复算，另两组为 clean 和 baseline。1432829、1432911、1432912 已验证，还需 1432916 独立显存、1432917 单版、1432921 分段采样，最后汇总三组。
+3. 1433111 修复单测已通过，1433116 检查 spread_twin、1433118 用 build/r8twin 真实五例。F 需同步 cp8_r8_bands.py，recipe.sh 使用 RESTORE=twin，libraries.sh 检查 spread_twin，新增验收检查。重新提交 warm 全量、独立显存和诊断。E 数组 RAW_IDS 为 1432906 1432907 1432908 1432973 1432981 1432982 1433077 1432872。
 
 ```bash
 git status -sb
-sacct -j 1432872,1432876,1432880,1432911,1432912,1432916,1432917,1432921 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
+sacct -j 1432872,1432876,1432880,1432911,1432912,1432916,1432917,1432921,1433111,1433116,1433118 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmE.csv
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmE.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
 ```
 
@@ -375,3 +375,15 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432929](cp8-r8-order512.csv) 单 wave 对每行 512 个索引排序并发布，每个线程 8 个元素，192 点同时与原内核及 PyTorch 比较。[反汇编](cp8-r8-isa-order512.csv) R7 14 VGPR、2048 B LDS、12 条 barrier，实验 44 或 55 VGPR、零 LDS、零 barrier。4096 行、步长 512、8 字节槽位、保留逻辑索引从 0.08992 到 0.07872 ms。3828 行相同布局的单 wave 反慢 0.0008 ms，不改变已固定的 E。使用 DTK 26.04 hipcc -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared 直接编译 order512.hip 到 build/libr8_order512.so，bench.sbatch order512。
 
 - [1432912](cp8-r8-stress-swa.csv) 4096、32768、130000 的 L0，两个版本各 5 次、每次额外检查 12 轮。240 个标记、共 2880 次通过。普通 compare.py 正确拒绝 STRESS 诊断，用 swa_check.py 单独复算，保留计时隔离。
+
+### 设备启动上限修复
+
+- 1432916 独立显存日志中出现 restore 使用 512 线程超过默认 256 的警告。复核 E 的两个 L2 分片及诊断，同一符号在每个进程报一次。未发现其他相同警告。原有数值审计通过，仍需符合设备编译器契约，E 及更早结果仅作为过程数据。
+- 对尚未启动的 clean 1432876 做 scontrol hold，baseline 1432880 等待其完成。F 验收前必须重新运行保留缓存、显存等检查。E 的 [1432916 显存](cp8-r8-memoryE.csv) 保留。
+- build.sh spread_bound spread_twin。gfx936 元数据中旧版 restore 的 max_flat_workgroup_size=256，bound 显式 512，twin 采用 256 线程、各处理两个位置。[1433111](cp8-r8-restore.csv) 两版 144 点，512 个位置分前后半行均无差异，错误位正常，大行计复制中位数 0.04392 与 0.04400 ms。[ISA](cp8-r8-isa-restore.csv) 无溢出。1433116 运行 spread live chunk body tight restore=spread_twin，1433118 使用 E 加 RESTORE=twin 的独立副本。
+
+- [1432872 E 过程组](cp8-r8-warmE.csv) 64 例 560.892 → 494.496 ms，降 11.84%，长五例降 14.56%，L24 降 27.28%。[逐卡检查](cp8-r8-ranks-warmE.csv) R7 零偏差且 R8 有偏差的有效行来自 L3 的 32769 第 2、3、4 卡以及 65539 第 1 卡，均为原生短尾的间歇差异。KV 状态异常 4/5。仅作过程数据，另存 [1432917 独立入口](cp8-r8-standaloneE.csv)。
+- [1433116](cp8-r8-twin.csv) spread_twin 组合的 32 点全通过。[1433118](cp8-r8-twin-real.csv) 五个真实 L2 长块 153.519 → 131.365 ms，降 14.43%，5/5 更快，35 轮有 34 轮胜出，KV 状态异常 0/0。每例 8 卡 × 7 轮的 spread_twin 命中数都是 56。两个作业日志均无超过线程上限的告警。F 配方使用 twin。验收脚本检查日志、每卡命中汇总及库哈希，跨组脚本复核设备元数据。
+
+- [1432921](cp8-r8-edgesE.csv) 的 [八个形状分段表](cp8-r8-breakdownE.csv) 单独归档。E 的 524288 L2 打分与选择由 36.022 降到 29.038 ms，带插桩的整链路由 50.913 降到 42.275 ms。后续 F 重测同组。
+- F 固定 RESTORE=twin，默认读取 libr8_spread_twin.so。保留 bound 作对照。更新 recipe、构建清单、测试及分支命中审计。

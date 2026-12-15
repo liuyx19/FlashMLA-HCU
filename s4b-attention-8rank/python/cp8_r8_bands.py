@@ -116,19 +116,20 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         spread=(r8.options.get("CP8_R8_SPREAD")=="1" and len(bands)==1 and
                 stream==other and not k.data_ptr()%16)
     keys,scales=k,sf
+    spread_lib="spread_bound" if r8.options.get("CP8_R8_RESTORE")=="bound" else "spread_twin"
     pair=getattr(k,"_r8_sample",None) if spread else None
     if pair is not None and pair[3]!=sf.data_ptr():
         pair=None
     if pair is not None:
         keys,scales=pair[:2]
         step_k=(width-16384)//4096
-        restore=r8.library("spread","r8_restore",4,2)
+        restore=r8.library(spread_lib,"r8_restore",4,2)
         r8.hits.append("direct_sample")
     elif spread:
         step_k=(width-16384)//4096
         keys,scales=torch.empty_like(k),torch.empty_like(sf)
-        move=r8.library("spread","r8_spread",4,2)
-        restore=r8.library("spread","r8_restore",4,2)
+        move=r8.library(spread_lib,"r8_spread",4,2)
+        restore=r8.library(spread_lib,"r8_restore",4,2)
         rc=move(k.data_ptr(),sf.data_ptr(),keys.data_ptr(),scales.data_ptr(),
                 width,step_k,stream.cuda_stream)
         if rc:
@@ -159,6 +160,7 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
             if spread and not rc:
                 rc=restore(out.data_ptr(),ks.data_ptr(),ke.data_ptr(),status.data_ptr(),
                            len(out),step_k,other.cuda_stream)
+                r8.hits.append(spread_lib)
         if rc:
             raise RuntimeError(("R8 exact selection",rc))
         # This event also protects device memory allocated by the producer stream.

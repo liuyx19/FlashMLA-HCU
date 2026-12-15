@@ -49,6 +49,10 @@ def verify(folders,rows,mode):
     assert all(json.loads(r["r7_options"])==opts for r in rows)
     assert len({r["r8_options"] for r in rows})==1
     trial=json.loads(rows[0]["r8_options"])
+    if trial.get("CP8_R8_RESTORE")=="twin":
+        for folder in folders:
+            log=Path("build")/("cp8-"+folder.name.split("-")[-1]+".log")
+            assert b"larger than launch bounds" not in log.read_bytes(),log
     assert trial.get("CP8_R8_TEST","warm")==mode
     assert not {"CP8_R8_NORM_CHECK","CP8_R8_TRACE","CP8_R8_DEVICE",
                 "CP8_R8_EDGES","CP8_R8_BANDS","CP8_R8_RANGE"} & trial.keys()
@@ -92,6 +96,9 @@ def verify(folders,rows,mode):
         # front and output kernels are mandatory on the fixed test suite.
         assert {Path("build/libr8_joint_v2.so"),Path("build/libr8_front.so")}<=builds.keys()
         assert not {Path("build/libr8_joint.so"),Path("build/libr8_tail.so")} & builds.keys()
+    if trial.get("CP8_R8_RESTORE")=="twin":
+        assert Path("build/libr8_spread_twin.so") in builds
+        assert Path("build/libr8_spread.so") not in builds
     for lib,digest in builds.items():
         assert hashlib.sha256(lib.read_bytes()).hexdigest()==digest,lib
     print("versions",versions,"coverage",counts,"options",trial)
@@ -120,6 +127,8 @@ def verify(folders,rows,mode):
                 assert hit.get("sample_"+rank)==hit.get("live"+rank)==72,(k,hit)
             if trial.get("CP8_R8_WIDE_CP")=="1":
                 assert hit.get("wide_gather")==72,(k,hit)
+            if trial.get("CP8_R8_RESTORE")=="twin":
+                assert hit.get("spread_twin")==72,(k,hit)
             if trial.get("CP8_R8_META")=="1":
                 assert hit.get("compact_meta")==72,(k,hit)
             if trial.get("CP8_R8_MAP")=="1":

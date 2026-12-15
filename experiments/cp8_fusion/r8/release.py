@@ -3,6 +3,26 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import re
+import sys
+
+
+def restore_limit(versions):
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"r7"))
+    import isa
+    path=Path("build/libr8_spread_twin.so")
+    rows=list(isa.inspect(path))
+    assert {r["sha256"] for r in rows}=={versions["r8_spread_twin"]}
+    text=(isa.out/(path.stem+".meta")).read_text()
+    limits={}
+    for block in text.split("  - .args:")[1:]:
+        sym=re.search(r"\.name:\s+(_Z\S+)",block)
+        limit=re.search(r"\.max_flat_workgroup_size:\s+(\d+)",block)
+        if sym and limit:
+            limits[sym[1]]=int(limit[1])
+    assert len(limits)==2 and any("restore" in k for k in limits)
+    assert all(v>=256 for v in limits.values()),limits
+    return limits
 
 
 def collect(paths):
@@ -59,8 +79,10 @@ if __name__=="__main__":
     p.add_argument("--save",type=Path)
     a=p.parse_args()
     cases,versions,config=collect(a.pairs)
+    assert config["r8_options"].get("CP8_R8_RESTORE")=="twin"
+    limits=restore_limit(versions)
     print(len(cases),"cases,",len(versions),"matching identities, chain",versions["chain"])
     if a.save:
-        a.save.write_text(json.dumps(dict(config=config,versions=versions,
+        a.save.write_text(json.dumps(dict(config=config,versions=versions,workgroup_limits=limits,
             jobs={m:sorted({r[m]["job"] for r in cases.values()}) for m in ("warm","clean","baseline")}),
             indent=2,sort_keys=True)+"\n")
