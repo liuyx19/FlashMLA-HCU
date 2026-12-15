@@ -6,6 +6,7 @@ import csv
 
 def convert(job, tag, mode):
     columns = {
+        "HANDOFF": "T width ties code count rc previous_ms ms",
         "LTGRAPH": "T variant repeats comparisons bytes ms host_us",
         "FOLD": "width pool slot_bytes kind status ms",
         "SPLITS": "T width early late order rank min max repair ms",
@@ -58,7 +59,7 @@ def convert(job, tag, mode):
     if tag=="FOLD":
         assert all(int(r[4])==(8 if r[3]=="valid" else 1032) for r in records)
     assert len(records) in {"FOLD":(72,),"SUBSET":(36,),"REPAIR":(36,),"UNION":(60,),"CHUNK":(32,),"C2META":(48,),"GATHER":(80,),"GRID":(60,),"M19TIE":(60,),"SPREAD":(23,),"SPARSE_GRAPH":(8,),"BACK":(4,),"ORDER":(12,16),"SAMPLE":(39,21),"LTQ":range(5,11),"LTPLAN":range(1,385),"EPI":range(36,217),
-                            "LTGRAPH":(12,),"RESTORE":(144,),"PUBLISH":(192,),"PART":range(16,129,8),"SPLITS":(100,),"CEIL":(3,),"OCC":range(5,150),"QSLICE":range(1,193),"PANEL":range(4,48),
+                            "HANDOFF":(84,),"LTGRAPH":(12,),"RESTORE":(144,),"PUBLISH":(192,),"PART":range(16,129,8),"SPLITS":(100,),"CEIL":(3,),"OCC":range(5,150),"QSLICE":range(1,193),"PANEL":range(4,48),
                             "PROBE":(8,16),"SELECT":range(10,101,5),
                             "FRONT":(8,),"FINISH":(15,),"DUAL":(24,),"SWEEP":range(120,210),"BOUNDS":(21,),
                             "STRESS":(42,84),"TAIL":(80,160),"LAYOUT":(4,12),"SCREEN":range(3,256),"GRAPH":(8,),
@@ -75,7 +76,7 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("job")
     p.add_argument("tag",choices=["CHUNK","C2META","GATHER","GRID","M19TIE","SPREAD","SPARSE_GRAPH","BACK","ORDER","SAMPLE","EPI","LTPLAN","LTQ","LAYOUT","TAIL","STRESS","SCREEN","GRAPH","PIPE","STAGE","SHARD",
-                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC","QSLICE","PANEL","PROBE","SELECT","UNION","REPAIR","SUBSET","FOLD","SPLITS","PART","PUBLISH","RESTORE","LTGRAPH"])
+                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC","QSLICE","PANEL","PROBE","SELECT","UNION","REPAIR","SUBSET","FOLD","SPLITS","PART","PUBLISH","RESTORE","LTGRAPH","HANDOFF"])
     p.add_argument("mode")
     args=p.parse_args()
     convert(args.job,args.tag,args.mode)

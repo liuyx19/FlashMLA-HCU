@@ -37,6 +37,7 @@ for item in "$@"; do
         mark) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4 -DR8_MARK_SHORT=1) ;;
         replay_tie) src="$dir/replay_tie.hip"; flags=() ;;
         repair) src="$dir/repair.hip"; flags=() ;;
+        handoff) src="$dir/handoff.hip"; flags=() ;;
         subset) src="$dir/subset.hip"; flags=() ;;
         fold) src="$dir/fold.hip"; flags=() ;;
         emit4_w|emiteight_w|interior4_w|interioreight_w)

@@ -412,3 +412,8 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - [1433454](cp8-r8-ab-drain.csv) 登记等待提前后，五例关 → 开 R7 为 155.480 → 155.263 ms，F 为 132.643 → 132.159 ms，校正后净省 0.267 ms，260000 净慢 0.122 ms。每例两种 finish 各 56 次命中。收益不足以支持在发布版提前结束通信槽。
 - [1433655](cp8-r8-ltgraph.csv) bench.sbatch lt_graph。四个大行 WqB，hipBLASLt GEMM 图捕获后分别执行全量刷新和 foreach 刷新。所有输出都与普通 hipBLASLt 加独立 RoPE 逐位相同，包含零行、零权重、不同位置和旋转表。T=4096 额外暂存 47333376 字节，当次权重及尺度全部复制，主机 170.69 → 106.05 微秒，设备区间 1.18712 → 1.18752 ms。各形状都没有足够收益。
+
+- [1433217](cp8-r8-edgesF.csv) 同 F 加 EDGES=1，八例、每版 8 卡各四次，共 495 项轨迹序列。[按算子汇总](cp8-r8-breakdownF.csv) 的 524288 L2 为 51.516 → 42.717 ms，其中打分和选择 36.062 → 29.063 ms。130000 Reuse 诊断总时长 8.544 → 8.627 ms。插桩独立于正式数据。
+
+- [1433739](cp8-r8-handoff.csv) build.sh handoff，bench.sbatch handoff。将 8 字节状态回读、按需执行原打分及 M19、调用原始页发布放在一个 HIP 主机入口，保留错误与退回信号。非并列、并列、候选不足或溢出标志、非法区间、超出暂存容量等 84 点均通过。15 个无并列的可发布配置耗时均值 0.36334 → 0.33038 ms。拒绝分支未改写选择或索引输出。
+- 1433778 在 F 独立副本 build/r8handoff 加 [handoff.patch](../../experiments/cp8_fusion/r8/handoff.patch)，HANDOFF=1，ablate.sbatch handoff off on。260000、262144、524288 L2，CP8_FIRST_WARM=8 WARM=3 REPS=7。预留最多 8 个修复行，超过后回原处理。各环节其余配置不变。

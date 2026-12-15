@@ -1,0 +1,33 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -213 +213,26 @@
+-    info=([queue[0][3][:2].tolist()] if len(queue)==1 else
++    submitted=False
++    if (r8.options.get("CP8_R8_HANDOFF")=="1" and joined and not mapped
++            and not unbanded and len(queue)==1 and stream==other
++            and slots.dtype in (torch.int32,torch.int64) and slots.device==q.device
++            and slots.is_contiguous() and out.dtype==torch.int32 and out.is_contiguous()
++            and not (q.data_ptr() | out.data_ptr())%16
++            and all(x.shape==out.shape and x.dtype==torch.int32 and x.device==q.device
++                    and x.stride(1)==1 and 512<=x.stride(0)<2**31//len(q)
++                    for x in (pages,raw) if x is not None)):
++        handoff=r8.library("handoff","r8_handoff",15,6)
++        pub=base.library("publish","r7_publish",4,4)
++        size=8*(8328+4*(width+512))
++        work=torch.empty(size,dtype=torch.uint8,device=q.device)
++        rc=handoff(*[x.data_ptr() for x in (*inputs,status,out,work)],
++                   base.prefix_score,m19,pub,slots.data_ptr(),pages.data_ptr(),
++                   raw.data_ptr() if raw is not None else None,len(q),width,slots.element_size(),
++                   pages.stride(0),raw.stride(0) if raw is not None else 0,size,stream.cuda_stream)
++        if rc<0:
++            raise RuntimeError(("R8 handoff",rc))
++        if rc<=8:
++            submitted=True
++            r8.hits.append("native_handoff")
++            base.hits.append("publish_hip")
++            if rc:
++                r8.hits.extend(("fused_repair","repair_"+str(rc)))
++    info=([[0,0]] if submitted else [queue[0][3][:2].tolist()] if len(queue)==1 else
+@@ -254 +279 @@
+-        if (code or not mapped) and not base.publish_hip(out,slots,dst,logical):
++        if not submitted and (code or not mapped) and not base.publish_hip(out,slots,dst,logical):
