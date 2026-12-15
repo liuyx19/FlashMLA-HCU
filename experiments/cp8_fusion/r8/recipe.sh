@@ -7,7 +7,8 @@ for name in "${!CP8_R8_@}"; do
         *) unset "$name" ;;
     esac
 done
-for name in joint tail front guard_w guard_w_tails bins4; do
+for name in joint tail front guard_w guard_w_tails bins4 stable_csa resample spread \
+            live32 live48 live64 live32_tails live48_tails live64_tails; do
     if [[ ! -s build/libr8_$name.so ]]; then
         echo "missing build/libr8_$name.so" >&2
         return 1
@@ -17,3 +18,5 @@ export CP8_R8_QA=joint CP8_R8_Q=hip CP8_R8_OB=joint CP8_R8_RMS=1
 export CP8_R8_INDEX=tail CP8_R8_SPARSE=1 CP8_R8_FRONT=graph CP8_R8_FRONT_LOCAL=1
 export CP8_R8_BANDS_MODE=batch CP8_R8_SCORE=guard_w CP8_R8_JOIN=16 CP8_R8_MEDIUM=range
 export CP8_R8_BINS=4 CP8_R8_EARLY=1 CP8_R8_FAST=both
+export CP8_R8_LT=3072 CP8_R8_STABLE=1 CP8_R8_SWA=early
+export CP8_R8_EMIT=live CP8_R8_SAMPLE=fine CP8_R8_SPREAD=1

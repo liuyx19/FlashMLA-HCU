@@ -9,6 +9,7 @@ spread=function("build/libr8_spread.so","r8_spread",4,2)
 restore=function("build/libr8_spread.so","r8_restore",4,2)
 select=function("build/libr8_resample.so","r7_track",5,2)
 replay="replay" in sys.argv
+grid="grid" in sys.argv
 if replay:
     select=function("build/libr8_mark.so","r7_track",5,2)
     scatter=function("build/libr8_replay_tie.so","r8_tie",5,4)
@@ -38,9 +39,16 @@ def check(m,n,kind):
     raw=torch.arange(n,device=q.device)
     permutation=torch.where(raw<span,(raw%4096)*stride+raw//4096,raw)
     assert torch.equal(raw,permutation.sort().values)
-    for rank in ([96,64,48,32] if kind=="normal" else [64]):
+    if grid:
+        ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*12
+    else:
+        ranks=[96,64,48,32] if kind=="normal" else [64]
+    for trial,rank in enumerate(ranks):
+        group=(0,16,64,128,256,512)[trial//2] if grid else 0
+        order=(trial%2)+group*2 if grid else 0
         suffix="_tails" if m%32 or n%128 else ""
         family="live" if "live" in sys.argv else "fast"
+        if grid: family="grid"
         fn=function(f"build/libr8_{family}{rank}{suffix}.so","r8_checked",13,6)
         def pack(qp,kp,sp,wp,*args):
             wt=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w
@@ -54,7 +62,7 @@ def check(m,n,kind):
             return out,status,used,values,ids
         def run(audit=False):
             invoke(spread,[k,sf,k2,s2],[n,stride])
-            o,st,c,v,ix=cp8_compact.select(q,k2,s2,w,ks,ke,original,pack,split,0,4096,cap,
+            o,st,c,v,ix=cp8_compact.select(q,k2,s2,w,ks,ke,original,pack,split,order,4096,cap,
                                           selector=select,repair=m19,defer=issue)
             code,repaired=st[:2].tolist()
             if replay and code==8 and 0<repaired<=32:
@@ -77,18 +85,18 @@ def check(m,n,kind):
                     assert torch.equal(o.sort(1).values,expected)
                     if kind!="normal":
                         assert repaired==32
-                    for off in range(0,m,128):
+                    for off in range(0,m if not grid or not trial else 0,128):
                         sl=slice(off,off+128)
                         mask=torch.arange(cap,device=q.device)[None,:]<c[sl,None]
                         got=ref[sl].gather(1,permutation[ix[sl].masked_fill(~mask,0).long()])
                         assert torch.equal(v[sl][mask].view(torch.int32),got[mask].view(torch.int32))
                 return code,repaired,int(c.min()),int(c.max())
         code,rep,lo,hi=run(True)
-        print("SPREAD",m,n,kind,rank,cap,lo,hi,rep,code,measure(run) if not code else 0,flush=True)
+        print("GRID" if grid else "SPREAD",m,n,order if grid else kind,rank,cap,lo,hi,rep,code,measure(run) if not code else 0,flush=True)
 
 
 torch.manual_seed(8519)
-for kind in ("under","ties","invalid"):
+for kind in (() if grid else ("under","ties","invalid")):
     check(32,65536,kind)
 for m,n in ((3962,65000),(4096,65536),(3828,130000),(4096,131072),(4096,262144)):
     check(m,n,"normal")

@@ -93,14 +93,20 @@ int r7_compact(const detail::bf16_t* q, const uint8_t* k, const int* sf,
     auto err=hipGetLastError();
     if (err!=hipSuccess) return err;
     Compact params{bounds,ids,counts,invalid,cap,first};
+#ifdef R8_GROUPING
+    const int group=contiguous>>1;
+    contiguous &= 1;
+#else
+    constexpr int group=0;
+#endif
 #ifdef R7_TAILS
     bf16_fp4_persistent128_q16_kernel<true,true>
         <<<((n-first+127)/128)*splits,256,0,stream>>>(q,k,sf,w,ks,ke,values,m,n,32,n,
-                                                    splits,contiguous!=0,0,params);
+                                                    splits,contiguous!=0,group,params);
 #else
     bf16_fp4_persistent128_q16_kernel<false,false>
         <<<(n-first)/128*splits,256,0,stream>>>(q,k,sf,w,ks,ke,values,m,n,32,n,
-                                               splits,contiguous!=0,0,params);
+                                               splits,contiguous!=0,group,params);
 #endif
     return hipGetLastError();
 }

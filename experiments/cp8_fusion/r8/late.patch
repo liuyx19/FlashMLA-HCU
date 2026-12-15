@@ -1,0 +1,51 @@
+--- a/s4b-attention-8rank/python/cp8_r8_prefetch.py
++++ b/s4b-attention-8rank/python/cp8_r8_prefetch.py
+@@ -2,0 +3 @@
++from functools import lru_cache
+@@ -6,0 +8,14 @@
++pending=ContextVar("r8_delayed",default=None)
++
++@lru_cache(None)
++def setup_stream(device):
++    return torch.cuda.Stream(device=device)
++
++def drain():
++    task=pending.get()
++    if task:
++        fn,args,aux,main=task.pop()
++        with torch.cuda.stream(aux):
++            fn(*args)
++        main.wait_stream(aux)
++        r8.hits.append("delayed_kv")
+@@ -16,0 +32,12 @@
++    if r8.options.get("CP8_R8_DELAY")=="extra":
++        import a6_live_gate as a6
++        launch=a6.launch
++        def defer(backend,pool,layer,batch):
++            task=pending.get()
++            if task is None or task:
++                return launch(backend,pool,layer,batch)
++            main=torch.cuda.current_stream()
++            aux=setup_stream(main.device)
++            aux.wait_stream(main)
++            task.append((launch,(backend,pool,layer,batch),aux,main))
++        a6.launch=defer
+@@ -42,0 +70,12 @@
++            if (r8.options.get("CP8_R8_DELAY")=="extra" and layer.compress_ratio==2
++                    and len(forward_batch.seq_lens_cpu)==1
++                    and int(forward_batch.seq_lens_cpu[0])>=65536):
++                token=pending.set([])
++                try:
++                    result=index(self,layer,x,q_lora,pos,forward_batch,*args,**kwargs)
++                    if pending.get():
++                        drain()
++                        r8.hits.append("delayed_miss")
++                    return result
++                finally:
++                    pending.reset(token)
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -176,0 +177,3 @@
++    if r8.options.get("CP8_R8_DELAY")=="extra":
++        from cp8_r8_prefetch import drain
++        drain()

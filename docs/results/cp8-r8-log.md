@@ -205,3 +205,9 @@
 
 - [1431219](cp8-r8-ties.csv) 人工控制第 512 名处有 2、7、32、480 个并列，5 种列宽分别保留前 1024、2048、3072 项，此下的分值改成负无穷。60 组 3840 行重复集合、截断后集合、入选分值差异均为零。M19 二进制缺源码，不推导任意输入均同序。
 - [1431251](cp8-r8-replay.csv) spread live replay，23 组，含候选少于 512、全零、无效区间和非整形状。build.sh mark replay_tie。1431279 在 400e64b 加 tie.patch，隔离配置 CP8_R8_STAGE=r8tie，B 加 LT=3072 STABLE=1 EMIT=live SAMPLE=mild SPREAD=1 SWA=early TIE=1 五例长 Full。仅完整覆盖边界的并列行按原始列号重建，候选不足按原版重算，溢出仍拒绝。
+
+### 候选 C
+
+- [1431046](cp8-r8-cfine.csv) B 加 LT=3072 STABLE=1 EMIT=8 SAMPLE=fine SPREAD=1 SWA=early，8 例 188.063 → 169.417 ms，53/56 轮胜。五例长 Full 154.139 → 137.231 ms，降低 10.97%，35/35 胜，所有 rank 命中，单卡最多 5 行原始顺序修复。C 的 recipe 采用直接编译 EMIT=live，保留分散采样与提前 SWA。未打开 TIE。
+- 1431328 在 400e64b 加 late.patch，先让独立流等待写入完成，移至全量选择提交后发起 A6 备用页广播，SWA 顺序不变。CP8_R8_STAGE=r8late CP8_R8_DELAY=extra 及 C 的独立配置。
+- [1431355](cp8-r8-grid.csv) 单卡 spread grid，五形状各 12 种 CTA 遍历顺序，order 低位为查询连续分组，其余高位是连续 K 块数。整组最优比原顺序快 0.09% 至 0.50%，不采用。

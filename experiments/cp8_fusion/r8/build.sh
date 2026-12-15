@@ -25,11 +25,13 @@ for item in "$@"; do
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
             flags+=("-I$(dirname "$src")")
             src="build/$item.hip" ;;
-        rank[0-9]*|fast[0-9]*|live[0-9]*)
+        rank[0-9]*|fast[0-9]*|live[0-9]*|grid[0-9]*)
             rank=${item:4}
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1
                     -DR8_GUARD=1 "-DR8_RANK=${rank%_tails}")
-            if [[ "$item" == live* ]]; then
+            if [[ "$item" == grid* ]]; then
+                flags+=(-DR8_EMIT_8=1 -DR8_GROUPING=1)
+            elif [[ "$item" == live* ]]; then
                 flags+=(-DR8_EMIT_8=1)
             elif [[ "$item" == fast* ]]; then
                 python3 "$dir/emit_build.py" "$src" "$item"
