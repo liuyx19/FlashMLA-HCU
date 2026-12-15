@@ -1,0 +1,11 @@
+lib,symbol,sha256,vgpr_count,sgpr_count,vgpr_spill_count,sgpr_spill_count,private_segment_fixed_size,group_segment_fixed_size,v_mmac,s_waitcnt,s_barrier,ds_read,ds_write,buffer_load,global_load
+libr8_intrinsic,_Z12exact_kernelPKDv2_iS1_S1_PKfS3_PKiS5_Pfiii,0099508995aa95b20198dfef0648d7ca3260a1888b2932dd2c9999922a245fa4,108,32,0,0,0,8192,32,42,2,4,2,0,38
+libr8_intrinsic,_Z6encodeILb0EEvPKtPKfPKhPKiPaS8_PfPiSA_i,0099508995aa95b20198dfef0648d7ca3260a1888b2932dd2c9999922a245fa4,45,30,0,0,0,0,0,8,0,0,0,0,2
+libr8_intrinsic,_Z6encodeILb1EEvPKtPKfPKhPKiPaS8_PfPiSA_i,0099508995aa95b20198dfef0648d7ca3260a1888b2932dd2c9999922a245fa4,30,12,0,0,0,0,0,10,0,0,0,0,2
+libr8_d2l,_Z12exact_kernelPKDv2_iS1_S1_PKfS3_PKiS5_Pfiii,b6798e3d86514dae477f9f0045ad46cd006cafdadc6e85ba66e93a9c9d2040fc,107,34,0,0,0,8192,32,42,2,4,0,2,36
+libr8_d2l,_Z6encodeILb0EEvPKtPKfPKhPKiPaS8_PfPiSA_i,b6798e3d86514dae477f9f0045ad46cd006cafdadc6e85ba66e93a9c9d2040fc,45,30,0,0,0,0,0,8,0,0,0,0,2
+libr8_d2l,_Z6encodeILb1EEvPKtPKfPKhPKiPaS8_PfPiSA_i,b6798e3d86514dae477f9f0045ad46cd006cafdadc6e85ba66e93a9c9d2040fc,30,12,0,0,0,0,0,10,0,0,0,0,2
+libr8_bucket,_Z12exact_kernelPKDv2_iS1_S1_PKfS3_PKiS5_PfiiiS5_,4b3fc301f856871910c55bae07d72fe8fcb983bd76838931134b34c392f71eaf,107,39,0,0,0,8192,32,72,2,4,0,2,66
+libr8_bucket,_Z12shuffle_rowsPKDv2_iS1_PKfPKiPS_S6_PfPiS5_,4b3fc301f856871910c55bae07d72fe8fcb983bd76838931134b34c392f71eaf,12,28,0,0,0,0,0,10,0,0,0,0,7
+libr8_bucket,_Z6encodeILb0EEvPKtPKfPKhPKiPaS8_PfPiSA_i,4b3fc301f856871910c55bae07d72fe8fcb983bd76838931134b34c392f71eaf,45,30,0,0,0,0,0,8,0,0,0,0,2
+libr8_bucket,_Z6encodeILb1EEvPKtPKfPKhPKiPaS8_PfPiSA_i,4b3fc301f856871910c55bae07d72fe8fcb983bd76838931134b34c392f71eaf,30,12,0,0,0,0,0,10,0,0,0,0,2

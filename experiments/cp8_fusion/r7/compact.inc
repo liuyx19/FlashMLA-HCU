@@ -7,6 +7,9 @@ __device__ __forceinline__ unsigned ordered(float x) {
     return u ^ ((u >> 31) ? ~0u : 0x80000000u);
 }
 
+#ifdef R8_BOUND
+#include "bound.inc"
+#else
 __global__ __launch_bounds__(256)
 void prefix_bound(const float *prefix, const int *ks, const int *ke, float *bounds,
                   float *values, int *ids, int *counts, int *invalid, int n, int cap, int width) {
@@ -63,6 +66,7 @@ void prefix_bound(const float *prefix, const int *ks, const int *ke, float *boun
     if (!lane) counts[row]=count;
     return;
 }
+#endif
 }
 
 extern "C" __attribute__((visibility("default")))

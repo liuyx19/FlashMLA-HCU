@@ -18,7 +18,7 @@ def screen(weights, tail, original):
     kind = r8.options.get("CP8_R8_SCORE")
     if not kind:
         return original
-    if kind not in ("raw_w","pack_w"):
+    if kind not in ("raw_w","pack_w","bin_w"):
         raise ValueError(kind)
     api = r8.library(kind+("_tails" if tail else ""),"r7_compact",12,6)
     def packed(q,k,sf,w,*rest):

@@ -26,15 +26,30 @@ def test(m,n,shards,mode,rate):
     b=empty((n,128),torch.int8)
     ew=torch.empty_like(w)
     ek=torch.empty((n,),device="cuda")
-    mask=empty((m//32,),torch.int32)
+    mask=empty((m//32+m,),torch.int32)
     flag=torch.zeros_like(start[:1])
     for name in sys.argv[1:] or ["exact"]:
         encode=function(f"build/libr8_{name}.so","r8_encode",11,2)
         score=function(f"build/libr8_{name}.so","r8_exact",8,3)
+        flags=mask[:m//32]
+        if name=="bucket":
+            new_q,new_r=map(torch.empty_like,(a,rem))
+            new_w=torch.empty_like(ew)
+            flags=torch.empty_like(flags)
+            keys=mask[m//32:]
+            order=torch.empty_like(keys)
+            sort_rows=function(f"build/libr8_{name}.so","r8_reorder",9,1)
+            sorted_score=function(f"build/libr8_{name}.so","r8_sorted",9,3)
         def pack():
             invoke(encode,[q,k,sf,w,a,rem,b,ew,ek,mask,flag],[m,n])
+            if name=="bucket":
+                order.copy_(torch.argsort(keys))
+                invoke(sort_rows,[a,rem,ew,keys,new_q,new_r,new_w,flags,order],[m])
         def call():
-            invoke(score,[a,rem,b,ew,ek,mask,stop,output],[m,n,shards])
+            if name=="bucket":
+                invoke(sorted_score,[new_q,new_r,b,new_w,ek,flags,stop,output,order],[m,n,shards])
+            else:
+                invoke(score,[a,rem,b,ew,ek,mask,stop,output],[m,n,shards])
         def run():
             pack()
             call()
@@ -45,8 +60,15 @@ def test(m,n,shards,mode,rate):
         if count:
             r,c=bad.nonzero()[0].tolist()
             print("DIFF",name,count,r,c,float(gold[r,c]),float(output[r,c]))
+            print("AXES",bad[:32,:128].reshape(2,16,8,16).sum((1,3)).cpu())
+            print("OUT",output[0,:32].cpu(),gold[0,:32].cpu())
+            print("RAW",b[:32].view(4,2,4,16,8).permute(1,3,0,2,4).reshape(32,128)[[0,16],:16].cpu())
+            print("K",k[[0,16],:8].cpu(),ek[[0,16]].cpu(),sf.view(torch.uint8)[[0,16]].cpu())
         assert count==0
-        print("EXACT",m,n,rate,name,int((mask!=0).sum()),measure(ref),measure(pack),
+        for _ in range(5):
+            run()
+            assert torch.equal(gold.view(torch.int32),output.view(torch.int32)),name
+        print("EXACT",m,n,rate,name,int((flags!=0).sum()),measure(ref),measure(pack),
               measure(call),measure(run),flush=True)
         if m==128:
             saved=q[0,0,1].clone()

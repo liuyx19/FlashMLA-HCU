@@ -611,6 +611,11 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
         q_issuer.init<MTail>(q + static_cast<size_t>(tile_m) * num_heads * BK,
                              num_heads * BK, valid_m, q_lds);
         q_issuer.issue(0, 0);
+#ifdef R8_W2
+        const auto *pairs=reinterpret_cast<const detail::floatx2*>(weights+tile_m*32);
+        detail::floatx2 w_raw=pairs[lane&15];
+        asm volatile("s_waitcnt vmcnt(0)" : "+v"(w_raw) :: "memory");
+#else
         float w_raw;
 #if R7_HEAD_PAIR
         q_issuer.issue(1, 1);
@@ -619,6 +624,7 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
 #endif
         issue_w_head_soffset(w_raw, w_rsrc, w_row_offset, 0);
         detail::wait_vmcnt0_dep(w_raw);
+#endif
         asm volatile("s_barrier" ::: "memory");
 #ifdef R7_TRIPLE
         q_issuer.issue(1, 1);
@@ -643,22 +649,35 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
         auto compute_head = [&](auto prefetch_tag, int head, int stage) {
             constexpr bool prefetch = decltype(prefetch_tag)::value;
             float w0, w1;
+#ifdef R8_W2
+            w0=w_raw[0];
+            w1=w_raw[1];
+#else
             // Independent gathers for the two M16 rows.
             w0 = __int_as_float(__builtin_amdgcn_ds_bpermute(
                 w_addr0, __float_as_int(w_raw)));
             w1 = __int_as_float(__builtin_amdgcn_ds_bpermute(
                 w_addr1, __float_as_int(w_raw)));
+#endif
             // Issue current-head DS reads before preparing the next head.
             uint32x4_t first_a[2];
 #pragma unroll
             for (int mu = 0; mu < 2; ++mu)
                 first_a[mu] = ds_read_q_step(q_lds[stage], mu, 0);
             __builtin_amdgcn_sched_barrier(0);
+#ifdef R8_W2
+            detail::floatx2 next_w_raw;
+            if constexpr (prefetch) {
+                q_issuer.issue(stage ^ 1, head + 1);
+                next_w_raw=pairs[(head+1)*16+(lane&15)];
+            }
+#else
             float next_w_raw;
             if constexpr (prefetch) {
                 q_issuer.issue(stage ^ 1, head + 1);
                 issue_w_head_soffset(next_w_raw, w_rsrc, w_row_offset, head + 1);
             }
+#endif
             floatx4 c_head[MTiles][NTiles];
 #ifdef R8_NOW
             bf16_mmac_head_interleaved(q_lds[stage], b_reg, c_head, zero_c, first_a, [] {});
@@ -676,7 +695,11 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
 #endif
             if constexpr (prefetch) {
                 asm volatile("s_waitcnt lgkmcnt(0)" ::: "memory");
+#ifdef R8_W2
+                asm volatile("s_waitcnt vmcnt(0)" : "+v"(next_w_raw) :: "memory");
+#else
                 detail::wait_vmcnt0_dep(next_w_raw);
+#endif
                 asm volatile("s_barrier" ::: "memory");
                 w_raw = next_w_raw;
             }

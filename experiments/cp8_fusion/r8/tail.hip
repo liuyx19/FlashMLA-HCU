@@ -31,8 +31,13 @@ void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
         }
         #pragma unroll
         for (int r=0;r<Unroll;r++) {
+#ifdef R8_INTRINSIC
+            sum=__builtin_amdgcn_mmac_i32_16x16x32i8(
+                __builtin_bit_cast(long,b[r]),__builtin_bit_cast(long,a[r]),sum);
+#else
             asm("v_mmac_i32_16x16x32_i8 %0, %1, %2, %0"
                 : "+v"(sum) : "v"(b[r]), "v"(a[r]));
+#endif
         }
     }
     if constexpr (Waves>1) {

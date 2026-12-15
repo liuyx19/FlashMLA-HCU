@@ -14,8 +14,13 @@ for item in "$@"; do
     fi
     case "${item#dense_}" in
         tail) src="$dir/tail.hip"; flags=() ;;
+        safetail) src="$dir/tail.hip"; flags=(-DR8_INTRINSIC=1) ;;
+        safejoint) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1) ;;
         fp8) src="$dir/fp8.hip"; flags=() ;;
         exact) src="$dir/exact.hip"; flags=() ;;
+        intrinsic) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1) ;;
+        d2l) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1) ;;
+        bucket) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1) ;;
         joint) src="$dir/joint.hip"; flags=() ;;
         split) src="$dir/joint.hip"; flags=(-DR8_SPLIT=1) ;;
         raw) flags+=(-DR8_RAW=1) ;;
@@ -25,7 +30,20 @@ for item in "$@"; do
         raw_w) flags+=(-DR8_RAW=1 -DR8_W=1) ;;
         status_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1) ;;
         pack_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1) ;;
+        pair2_w|pair2static_w|occ_w|occn_w|stat_w|bin_w|bin2_w|bin4_w)
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1)
+            case "$item" in
+                bin_w) flags+=(-DR8_BOUND=1) ;;
+                bin2_w) flags+=(-DR8_BOUND=2) ;;
+                bin4_w) flags+=(-DR8_BOUND=4) ;;
+                pair2_w) flags+=(-DR8_W2=1) ;;
+                pair2static_w) flags+=(-DR8_W2=1 -DR7_STATIC=1) ;;
+                occ_w) flags+=(-DR8_WAVES=2) ;;
+                occn_w) flags+=(-DR8_WAVES=2 -DR8_NOW=1) ;;
+                stat_w) flags+=(-DR7_STATIC=1) ;;
+            esac ;;
         pack_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR7_TAILS=1) ;;
+        bin_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR7_TAILS=1) ;;
         limit_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVES=3) ;;
         size_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVES=4) ;;
         wave_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVE=1) ;;

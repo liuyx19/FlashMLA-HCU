@@ -70,3 +70,11 @@
 - [1429460](cp8-r8-shard.csv) 八卡合成精确分片候选与并列检测。4096 行、262144 列，每卡 Q 汇集和候选回传理论载荷 238780416、117669888 字节，通信加合并约 5.20 ms，未含打分。现有路径在本卡读全 K，暂不选择此方法。
 - 1429472 五例真实输入范围，R8SPAN 记录 Q、K 不能直接用单一 INT8 比例精确编码的向量数。Q 有约 1%，K 未见。gfx936 编译 fp8 探针缺 hcu-mmop4-insts。1429507 单卡 integer，尝试每 128 维按 2 的整数次幂无损编码，保留 Q 的低位余项。未满足严格范围或还原检查应回退 BF16。
 - 正式验证脚本 experiments/cp8_fusion/r8/accept.py 接收各分片的 Slurm 原始 job ID，支持 --mode warm、clean、baseline 和 --save、--verify。正式测试尚未开始。
+
+### 八卡第一组合及单卡指令筛查
+
+- 1429507、1429516 单卡 INT8 内联汇编在全矩阵出现差异，弃用。[1429532](cp8-r8-intrinsic.csv) 编译器 MMAC 内建函数、[1429538](cp8-r8-d2l.csv) 直接载入 LDS、[1429554](cp8-r8-bucket.csv) 余项分组。与原分值逐位相同才计时。1024×262144 的 1% 余项构造下分组约 8.44 ms，仍慢于原 BF16。见 [ISA](cp8-r8-isa-int.csv)。
+- [1429588](cp8-r8-pairs.csv) 21 组通过，权重双发和限制占用均无稳定收益，见 [ISA](cp8-r8-isa-pair.csv)。[1429606](cp8-r8-bins.csv) 用保守单遍 1024 桶前缀，4096×65536 相比 pack_w 9.608 → 9.155 ms。
+- [1429560](cp8-r8-combo1.csv) QA=joint Q=hip OB=joint RMS=1 INDEX=tail SPARSE=1 BANDS_MODE=batch SCORE=pack_w JOIN=16 MEDIUM=32 EARLY=1，均有 CP8_R8_ 前缀。十例 62.306 → 56.341 ms，66/70。[1429568](cp8-r8-combo1long.csv) 六例 Full 170.607 → 160.725 ms，41/42。各例中位数均改善。1429616 将 SCORE 改为 bin_w。
+- [1429570](cp8-r8-kv.csv) 第 0 页实测。未在五例两侧的 c2_sparse_page_indices 和 remap_extra_indices_for_read 发现前 128 项读取。三例低比率写入槽 0 相同。262147 的写入未被此诊断覆盖，保留空列。
+- 1429599 压力测试两种 WqB 在含全零行时相对手写 rotary 逐位有差，1429610 实际供应商 Triton 入口的 positions 长度有误。1429622 重跑覆盖实际 cfg=3。

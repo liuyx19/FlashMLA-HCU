@@ -64,6 +64,9 @@ __global__ void encode(const uint16_t *q,const float *weights,const uint8_t *k,c
     } else {
         reinterpret_cast<I2*>(rem)[at]=I2{int(lo[0]),int(lo[1])};
         if (lo[0]||lo[1]) atomicOr(bits+row/32,1u<<h);
+#ifdef R8_BUCKET
+        if (lo[0]||lo[1]) atomicOr(bits+m/1024+row,1u<<h);
+#endif
         if (!lane) {
             float w=weights[i];
             unsigned mag=__float_as_uint(w)&0x7fffffff;
@@ -84,17 +87,24 @@ __device__ __forceinline__ void dot32(const I2 *a, const I2 (&b)[8], I4 (&dot)[2
         for (int j=0;j<2;++j) {
             #pragma unroll
             for (int i=0;i<2;++i) {
-                asm("v_mmac_i32_16x16x32_i8 %0, %1, %2, %0"
-                  : "+v"(dot[i][j]) : "v"(reg[i]), "v"(b[2*f+j]));
+#if defined(R8_INTRINSIC) && defined(__HIP_DEVICE_COMPILE__)
+                dot[i][j]=__builtin_amdgcn_mmac_i32_16x16x32i8(
+                    __builtin_bit_cast(long,reg[i]),__builtin_bit_cast(long,b[2*f+j]),dot[i][j]);
+#else
+                asm volatile("v_mmac_i32_16x16x32_i8 %0, %1, %2, %3"
+                  : "=&v"(dot[i][j]) : "v"(reg[i]), "v"(b[2*f+j]),"v"(dot[i][j]));
+#endif
             }
         }
     }
+    return;
 }
 
 __global__ __launch_bounds__(256) void exact_kernel(
     const I2* __restrict__ q, const I2* __restrict__ low, const I2* __restrict__ k,
     const float* __restrict__ w, const float* __restrict__ scale,const int* __restrict__ bits,
-    const int* __restrict__ end, float* __restrict__ out,int m,int n,int splits) {
+    const int* __restrict__ end, float* __restrict__ out,int m,int n,int splits,
+    const int *original=nullptr) {
     int block=blockIdx.x%(n/128);
     int lane=threadIdx.x&63, wave=threadIdx.x/64;
     int col=128*block+wave*32;
@@ -109,11 +119,28 @@ __global__ __launch_bounds__(256) void exact_kernel(
         const float *wt=w+tile*1024+(lane&15);
         const I2 *input=q+tile*16384;
         const I2 *rem=low+tile*16384;
+#ifdef R8_D2L
+        using U4=unsigned __attribute__((ext_vector_type(4)));
+        uintptr_t ptr=uintptr_t(input);
+        U4 desc={unsigned(ptr),unsigned(ptr>>32),0x80000000u,0x20000u};
+        int loc=__builtin_amdgcn_readfirstlane(int(uintptr_t(shared))+wave*1024);
+#endif
         auto issue=[&](int head) {
+#ifdef R8_D2L
+            int dst=loc+(head&1)*4096;
+            asm volatile("s_mov_b32 m0, %1\n\t"
+                         "buffer_load_dwordx4 %0, %2, %3 offen offset:0 lds"
+                         :: "v"(threadIdx.x*16),"s"(dst),"s"(desc),"s"(head*4096)
+                         : "memory");
+#else
             reinterpret_cast<I4*>(shared[head&1])[threadIdx.x]=
                 reinterpret_cast<const I4*>(input+head*512)[threadIdx.x];
+#endif
         };
         issue(0);
+#ifdef R8_D2L
+        asm volatile("s_waitcnt vmcnt(0)" ::: "memory");
+#endif
         __syncthreads();
         #pragma unroll 1
         for (int h=0;h<32;++h) {
@@ -140,6 +167,9 @@ __global__ __launch_bounds__(256) void exact_kernel(
                         sum[i][j][r]=fmaf(float(max(0,dot[i][j][r])),weights[i],sum[i][j][r]);
                 }
             }
+#ifdef R8_D2L
+            asm volatile("s_waitcnt vmcnt(0) lgkmcnt(0)" ::: "memory");
+#endif
             __syncthreads();
         }
         #pragma unroll
@@ -149,7 +179,7 @@ __global__ __launch_bounds__(256) void exact_kernel(
                 int c=col+j*16+lane/16+r*4;
                 #pragma unroll
                 for (int i=0;i<2;i++) {
-                    int y=row+i*16;
+                    int y=original?original[row+i*16]:row+i*16;
                     out[size_t(y)*n+c]=c<end[y]?sum[i][j][r]*scale[c]:-INFINITY;
                 }
             }
@@ -162,7 +192,11 @@ extern "C" int r8_encode(const uint16_t* q,const uint8_t* k,const int* sf,const 
                          int8_t* a,int8_t* lo,int8_t* b,float* weight,float* scale,
                          int* bits,int* invalid,int m,int n,hipStream_t stream) {
     if (m<=0 || n<=0 || m%32 || n%128) return -1;
-    auto rc=hipMemsetAsync(bits,0,m/32*4,stream);
+    auto rc=hipMemsetAsync(bits,0,(m/32
+#ifdef R8_BUCKET
+                         +m
+#endif
+                         )*4,stream);
     if (rc) return rc;
     encode<false><<<2*m,256,0,stream>>>(q,w,nullptr,nullptr,a,lo,weight,bits,invalid,m*32);
     encode<true><<<n/16,256,0,stream>>>(nullptr,nullptr,k,sf,b,nullptr,scale,bits,invalid,n);
@@ -175,3 +209,41 @@ extern "C" int r8_exact(const I2* a,const I2* lo,const I2* k,const float* w,cons
     exact_kernel<<<splits*(n/128),256,0,stream>>>(a,lo,k,w,scale,bits,end,out,m,n,splits);
     return hipGetLastError();
 }
+
+#ifdef R8_BUCKET
+__global__ void shuffle_rows(const I2 *a,const I2 *rem,const float *weight,const int *bits,
+                             I2 *new_q,I2 *new_r,float *new_w,int *flags,const int *rows) {
+    int tile=blockIdx.x/32,h=blockIdx.x%32;
+    int u=threadIdx.x;
+    int prev=rows[tile*32+(u&31)];
+    int prev_tile=prev/32;
+    unsigned mask=unsigned(bits[prev]);
+    if (u<32) {
+        new_w[tile*1024+h*32+u]=weight[prev_tile*1024+h*32+prev%32];
+        if (h==0 && mask) atomicOr(flags+tile,mask);
+    }
+    int z=threadIdx.x/32;
+    int old_at=(prev_tile*32+h)*512+z/4*128+(prev%32)/16*64+(z%4)*16+(prev&15);
+    int new_at=(tile*32+h)*512+z/4*128+(u%32)/16*64+(z%4)*16+(u&15);
+    new_q[new_at]=a[old_at];
+    new_r[new_at]=rem[old_at];
+    new_q[new_at+256]=a[old_at+256];
+    new_r[new_at+256]=rem[old_at+256];
+    return;
+}
+extern "C" int r8_reorder(const I2 *a,const I2 *rem,const float *weight,const int *bits,
+                           I2 *new_q,I2 *new_r,float *new_w,int *flags,const int *rows,
+                           int m,hipStream_t stream) {
+    auto rc=hipMemsetAsync(flags,0,m/32*4,stream);
+    if (rc) return rc;
+    shuffle_rows<<<m,256,0,stream>>>(a,rem,weight,bits,new_q,new_r,new_w,flags,rows);
+    return hipGetLastError();
+}
+
+extern "C" int r8_sorted(const I2* a,const I2* lo,const I2* k,const float* w,const float* scale,
+                         const int* bits,const int* end,float* out,const int* idx,
+                         int m,int n,int splits,hipStream_t stream) {
+    exact_kernel<<<splits*(n/128),256,0,stream>>>(a,lo,k,w,scale,bits,end,out,m,n,splits,idx);
+    return hipGetLastError();
+}
+#endif
