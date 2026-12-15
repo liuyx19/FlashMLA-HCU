@@ -65,6 +65,13 @@ programs={}
 
 
 def start(layer,x,p,batch,q_out):
+    if r8.options.get("CP8_R8_FRONT_TRACE") and r8.active:
+        import cp8_fusion
+        if cp8_fusion.audit and torch.distributed.get_rank()==0:
+            from sglang.srt.models.deepseek_v4 import dsa_use_prefill_cp
+            print("FRONT_ENTRY",len(p),batch.forward_mode,
+                  dsa_use_prefill_cp(batch),type(x),p.shape,p.dtype,q_out is not None,
+                  batch.attn_cp_metadata is not None,flush=True)
     if (not r8.active or not isinstance(x,torch.Tensor) or not 1<=len(x)<=16
             or q_out is not None or not layer.is_dsv41 or not layer.fuse_wqa_wkv
             or not layer.fused_rmsnorm_int8_operand or layer.fused_rmsnorm_fp8_operand
@@ -84,6 +91,8 @@ def start(layer,x,p,batch,q_out):
     import cp8_r7
     import cp8_fusion
     if is_unified_kv_triton() or not dsa_use_prefill_cp(batch):
+        if r8.options.get("CP8_R8_FRONT_TRACE"):
+            r8.hits.append("front_kv_layout")
         return None
     a,b=layer.wqkv_a,layer.wq_b
     idx=layer.indexer
@@ -96,6 +105,8 @@ def start(layer,x,p,batch,q_out):
                                                    or not eligible(op,1280,4096)))
             or any(t.device!=x.device for t in (a.weight,b.weight,norm,p,table))
             or (op is not None and op.weight.device!=x.device)):
+        if r8.options.get("CP8_R8_FRONT_TRACE"):
+            r8.hits.append("front_projection_layout")
         return None
     key=(x.device,len(x),eps,op is not None,torch.cuda.current_stream().cuda_stream)
     graph=programs.get(key)

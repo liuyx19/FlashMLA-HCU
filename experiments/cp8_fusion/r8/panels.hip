@@ -41,8 +41,13 @@ __global__ void reformat(const U4 *q,const unsigned *k,const unsigned *sf,const 
 }
 
 __device__ __forceinline__ F4 mma(U2 a,U2 b,F4 x) {
+#if defined(R8_PANEL_BUILTIN) && defined(__HIP_DEVICE_COMPILE__)
+    using B=short __attribute__((ext_vector_type(4)));
+    return __builtin_amdgcn_mmac_f32_16x16x16bf16(__builtin_bit_cast(B,a),__builtin_bit_cast(B,b),x);
+#else
     asm volatile("v_mmac_f32_16x16x16_bf16 %0, %1, %2, %0":"+v"(x):"v"(a),"v"(b));
     return x;
+#endif
 }
 
 __global__ __launch_bounds__(waves*64) void panels(
@@ -71,6 +76,9 @@ __global__ __launch_bounds__(waves*64) void panels(
             return weights[r*1024+h*32+(lane&15)+16*d];
         };
         F4 sums[2][2]={};
+#ifdef R8_PANEL_PIPE
+        float held[2]={tap(0,0),tap(0,1)};
+#endif
         load(0);
         asm volatile("s_waitcnt vmcnt(0)\n\ts_barrier":::"memory");
 #ifdef R8_PANEL_DELAY
@@ -85,10 +93,22 @@ __global__ __launch_bounds__(waves*64) void panels(
                     sums[i/2][i%2][j]=fmaf(fmaxf(acc[i/2][i%2][j],0.f),wt[i/2],sums[i/2][i%2][j]);
             }
         };
+#ifdef R8_PANEL_PIPE
+        #pragma unroll 2
+#else
         #pragma unroll 1
+#endif
         for(int h=0;h<32;++h) {
             F4 dot[2][2]={};
+#ifdef R8_PANEL_PIPE
+            float wt[2]={held[0],held[1]};
+            if(h<31) {
+                held[0]=tap(h+1,0);
+                held[1]=tap(h+1,1);
+            }
+#else
             float wt[2]={tap(h,0),tap(h,1)};
+#endif
             if(h<31) load(h+1);
             #pragma unroll
             for(int t=0;t<4;++t) {
@@ -117,6 +137,16 @@ __global__ __launch_bounds__(waves*64) void panels(
 #ifdef R8_PANEL_DELAY
         update(last,prev);
 #endif
+#ifdef R8_PANEL_PROBE
+        // Benchmark only. Consume all tile results and emit one value per lane.
+        float check=0.f;
+        #pragma unroll
+        for(int i=0;i<4;++i) {
+            #pragma unroll
+            for(int j=0;j<4;++j) check+=sums[i/2][i%2][j];
+        }
+        out[(size_t(r)*(n/32)+col/32)*64+lane]=check;
+#else
         #pragma unroll
         for(int i=0;i<4;++i) {
             int y=row+i/2*16;
@@ -126,6 +156,7 @@ __global__ __launch_bounds__(waves*64) void panels(
                 out[size_t(y)*n+x]=x<end[y]?sums[i/2][i%2][j]:-INFINITY;
             }
         }
+#endif
     }
     return;
 }

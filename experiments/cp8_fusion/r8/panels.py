@@ -30,6 +30,16 @@ def test(m,n,split,order):
         def full():
             pack()
             score()
+        if lib.endswith("z"):
+            full()
+            each=m*n//16
+            assert out.flatten()[:each].isfinite().all()
+            first=out.flatten()[:each].clone()
+            out.fill_(float("nan"))
+            score()
+            assert torch.equal(first,out.flatten()[:each])
+            print("PROBE",m,n,split,lib,measure(score),measure(full))
+            continue
         for _ in range(4):
             out.fill_(float("nan"))
             full()

@@ -20,8 +20,11 @@ for item in "$@"; do
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
         front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
         ceil) src="$dir/ceil.hip"; flags=() ;;
-        panel4|panel8|panel4d|panel8d)
+        panel4|panel8|panel4d|panel8d|panel4b|panel8b|panel4bd|panel8bd|panel[48]bp|panel[48]bz|panel[48]bpz)
             src="$dir/panels.hip"; flags=("-DR8_PANEL_WAVES=${item:5:1}")
+            if [[ "$item" == *b* ]]; then flags+=(-DR8_PANEL_BUILTIN=1); fi
+            if [[ "$item" == *bp* ]]; then flags+=(-DR8_PANEL_PIPE=1); fi
+            if [[ "$item" == *z ]]; then flags+=(-DR8_PANEL_PROBE=1); fi
             if [[ "$item" == *d ]]; then flags+=(-DR8_PANEL_DELAY=1); fi ;;
         fp8) src="$dir/fp8.hip"; flags=() ;;
         exact) src="$dir/exact.hip"; flags=() ;;
