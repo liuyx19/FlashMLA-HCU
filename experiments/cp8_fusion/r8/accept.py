@@ -101,8 +101,23 @@ def verify(folders,rows,mode):
         assert r["fallback_bands"]==0,k
         hit=json.loads(r["r8_paths"])
         assert not any("fallback" in h for h in hit),k
-        if trial.get("CP8_R8_SAMPLE") and k[0]==2 and k[1] in (130000,131072,260000,262144,524288):
+        if trial.get("CP8_R8_SAMPLE") and k[0]==2 and k[1] in LARGE:
             assert sum(n for name,n in hit.items() if name.startswith("sample_"))==72,(k,hit)
+            if trial.get("CP8_R8_META")=="1":
+                assert hit.get("compact_meta")==72,(k,hit)
+            if trial.get("CP8_R8_MAP")=="1":
+                assert hit.get("direct_page")==72,(k,hit)
+            if trial.get("CP8_R8_READ")=="1":
+                assert hit.get("read_both")==hit.get("direct_sample")==72,(k,hit)
+            if trial.get("CP8_R8_DELAY") in ("extra","both"):
+                assert hit.get("delayed_kv")==72 and not hit.get("delayed_miss"),(k,hit)
+                if trial.get("CP8_R8_CHUNK"):
+                    assert hit.get("chunk_"+trial["CP8_R8_CHUNK"])==72,(k,hit)
+                if trial.get("CP8_R8_WAIT")=="late":
+                    assert hit.get("late_join")==72,(k,hit)
+            if trial.get("CP8_R8_REPAIR")=="1" and hit.get("joined_band"):
+                need=sum(n for name,n in hit.items() if name.startswith("repair_"))
+                assert hit.get("fused_repair",0)==need,(k,hit)
         if trial.get("CP8_R8_LT") and r["rows"]>=int(trial["CP8_R8_LT"]):
             assert hit.get("lt_qb")==72,(k,hit)
         if trial.get("CP8_R8_STABLE")=="1" and k[0] in (2,3) and r["rows"]>=512:

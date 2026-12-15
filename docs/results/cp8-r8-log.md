@@ -285,3 +285,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - [1431942](cp8-r8-chunk-real.csv) 在前 16384 列处理完成前后交叠 A6 侧流，单请求大 Full 155.019 → 134.435 ms，35/35，下降 13.28%。[1432023](cp8-r8-union-real.csv) 整区解量化 154.814 → 138.722 ms 降 10.39%，多做的访存和计算未完全隐藏。保留按需处理。
 - [1432099](cp8-r8-tailC.csv) 用 padding.py --cases。262147 L0 补齐位置两侧的有效槽位数均在 0 与 1 之间波动。262147 L2 的 C 有 420 次补齐观测的索引和 KV 相对第一次出现差异，补齐最大 4.75。R7 与 C 的有效行 Q、索引和 KV 均无变化，对采集峰值均为 0.017578125，同输入重复原生注意力也有不同。1432201 在 C 试验副本应用 inspect.patch，INSPECT=1，检查传给 Attention 的位置、长度、起始索引，4 例各 3+9 轮。
+
+### 限制延时和补齐行保护
+
+- [1432157](cp8-r8-fix-real.csv) 三个最大 Full，合并重算辅助操作后降 14.37%。[1432177](cp8-r8-limit-real.csv) 给 A6 设延时宽度范围，7 例降 12.84%。1432211 使用 chunk.patch 同时延迟 SWA 和 Extra，1432229 使用 chunk.patch 加 together.patch，READ、META、MAP、REPAIR=1，DELAY=extra、CHUNK=16384、WAIT=late，只延迟 Extra 并推迟侧流等待。
+- [1432060](cp8-r8-cpg-first.csv) 未命中。[1432180](cp8-r8-collect-real.csv) 在 T=16 的三例各记录 56 次 short_gather，8 例总体下降 23.90%，其中 L24 六例下降 24.11%。1432266 在同节点做三例 CPG=1 的开关消融。
+- [1432201](cp8-r8-pad-fields.csv) 用 pad_fields.py 记录的四个补齐算例，R7 与 C 均把位置 0、长度 1 交给稀疏 Attention，首个索引能取到 -1、工作区内合法值或远超工作区的大整数。例如 262147 L0 的 R7 首位出现 1042202631。调用端使用 LightOp 合并，补齐行在窗口内无对应位置。1432261 在 C 加 inspect.patch 和 padded.patch，用 PAD=1 仅在真实长度之后生成 -1 索引，原始 metadata、有效行和扫描长度保持不变，6 个短尾各 2+5 轮。

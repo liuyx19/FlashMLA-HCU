@@ -1,0 +1,43 @@
+--- a/s4b-attention-8rank/chain_source/overlay/r14_attention_live_entry.py
++++ b/s4b-attention-8rank/chain_source/overlay/r14_attention_live_entry.py
+@@ -301 +301,7 @@
+-    if CONFIG.get('a4'):
++    if os.getenv("CP8_R8_PAD") == "1":
++        key = "        swa_token_ids = cache.swa_token_ids\n"
++        source = replace(source, key, '''        if q_flat.shape[0] <= 16:
++            from cp8_r8_padding import masked_indices as _cp8_mask
++            combined_indices = _cp8_mask(cache, combined_indices)
++''' + key)
++    if CONFIG.get('a4')
+--- /dev/null
++++ b/s4b-attention-8rank/python/cp8_r8_padding.py
+@@ -0,0 +1,29 @@
++"""Do not let padded queries read a positional SWA index outside their window."""
++import torch
++import triton
++import triton.language as tl
++import cp8_r8
++
++
++@triton.jit
++def _copy(indices, real, out, W: tl.constexpr):
++    i = tl.program_id(0)
++    j = tl.arange(0, 256) + 256 * tl.program_id(1)
++    x = tl.load(indices + i * W + j, (i < tl.load(real)) & (j < W), other=-1)
++    tl.store(out + i * W + j, x, j < W)
++
++
++def masked_indices(cache, indices):
++    if not cp8_r8.active or cache.num_reqs != 1:
++        return indices
++    real = getattr(cache, "real_query_seq_lens", None)
++    if (real is None or real.shape != (1,) or real.dtype != torch.int32 or
++            indices.ndim != 2 or not indices.is_contiguous() or
++            indices.device != real.device or indices.dtype != torch.int32 or
++            indices.size(0) != cache.num_qo_tokens or not indices.numel()):
++        return indices
++    n, w = indices.shape
++    out = torch.empty_like(indices)
++    _copy[(n, triton.cdiv(w, 256))](indices, real, out, w)
++    cp8_r8.hits.append("mask_padding")
++    return out

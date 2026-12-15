@@ -18,6 +18,11 @@ case "$1" in
     read) flag=CP8_R8_READ ;;
     route) flag=CP8_R8_ROUTE ;;
     meta) flag=CP8_R8_META ;;
+    cpg) flag=CP8_R8_CPG ;;
+    repair) flag=CP8_R8_REPAIR ;;
+    wait) flag=CP8_R8_WAIT ;;
+    chunk) flag=CP8_R8_CHUNK ;;
+    map) flag=CP8_R8_MAP ;;
     *) exit 2 ;;
 esac
 test -n "${!flag}"

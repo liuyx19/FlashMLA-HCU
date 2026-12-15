@@ -1,0 +1,58 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -47 +47 @@
+-                drain()
++                drain(later=r8.options.get("CP8_R8_WAIT")=="late")
+@@ -200,2 +200,2 @@
+-        from cp8_r8_prefetch import drain
+-        drain()
++        from cp8_r8_prefetch import join
++        join()
+@@ -224 +224,11 @@
+-                cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
++                if r8.options.get("CP8_R8_REPAIR")=="1" and out.is_contiguous():
++                    repair=r8.library("repair","r8_repair",11,4)
++                    size=count*(8328+(width+512)*4)
++                    tmp=torch.empty(size,dtype=torch.uint8,device=q.device)
++                    rc=repair(*[x.data_ptr() for x in (*inputs,subset,out,tmp)],
++                              base.prefix_score,m19,len(out),width,count,size,stream.cuda_stream)
++                    if rc:
++                        raise RuntimeError(("R8 original-order repair",rc))
++                    r8.hits.append("fused_repair")
++                else:
++                    cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
+--- a/s4b-attention-8rank/python/cp8_r8_read.py
++++ b/s4b-attention-8rank/python/cp8_r8_read.py
+@@ -40 +40 @@
+-        fn=r8.library("gather","r8_gather",7,5)
++        fn=r8.library("checked_gather","r8_gather",7,5)
+@@ -45,0 +46,2 @@
++            if err.item():
++                raise ValueError("Invalid FP4 slot")
+@@ -47 +49 @@
+-            if err.item() or not torch.equal(a,k) or not torch.equal(b,sf):
++            if not torch.equal(a,k) or not torch.equal(b,sf):
+--- a/s4b-attention-8rank/python/cp8_r8_prefetch.py
++++ b/s4b-attention-8rank/python/cp8_r8_prefetch.py
+@@ -14 +14 @@
+-def drain():
++def drain(later=False):
+@@ -22 +22,4 @@
+-        main.wait_stream(aux)
++        if later:
++            task.append((None,None,aux,main))
++        else:
++            main.wait_stream(aux)
+@@ -24,0 +28,9 @@
++def join():
++    task=pending.get()
++    if task and task[0][0] is None:
++        _,_,aux,main=task.pop()
++        main.wait_stream(aux)
++        r8.hits.append("late_join")
++    else:
++        drain()
++
+@@ -89 +101 @@
+-                        drain()
++                        join()
