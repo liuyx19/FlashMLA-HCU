@@ -6,11 +6,11 @@
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 诊断串行 1433210 KV、1433214 独立显存、1433215 单独入口、1433217 分段。每组正式验收用 RAW_IDS 和对应 mode，输出名为 warm、clean、baseline，再运行 audit_pairs.py、release.py、stability.py。E 数据仅作历史筛选。
+3. 保留缓存 RAW_IDS 为 1433242 1433243 1433244 1433330 1433340 1433353 1433408 1433203。诊断 1433210 和 1433214 已通过，1433215 单独入口，1433217 分段。另有 1433454 检查提前登记等待。各组验收按报告复算，E 数据仅作历史筛选。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433210,1433214,1433215,1433217 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433215,1433217,1433454 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -400,3 +400,7 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - c918d05 另行 git archive 导出 api、kernels、build.sh、experiments/cp8_fusion 和 s4b-attention-8rank 至 build/r8rebuildf，链接同一 third_party，显式设置 HYTLASS_ROOT，执行 build.sh release。rebuild.py build/r8rebuildf/build --save docs/results/cp8-r8-rebuild.csv，[比对](cp8-r8-rebuild.csv) 23 库的 gfx936 .text 及 156 个设备核的元数据检查全部通过，22 个 DSO 字节相同。唯一整库不同的 stable_csa 含绝对路径字符串与主机端差异。
 - iterations.py 导出 E 的 576 个逐轮八卡最大值，用 stability.py 分别走原始逐卡 JSON 与 --iterations 复算 200 次配对重采样，输出经 cmp 完全相同。正式组使用 5000 次。
+
+- [1433214](cp8-r8-memory.csv) 两个独立进程共 11 例。131072 L2 的调用峰值 4345.69 → 3312.80 MiB，最长 Full 3655.80 → 3393.54 MiB。L0 和 L3 的独立样本增长约 6 MiB。均无状态异常。
+
+- 1433345 未进入计时，隔离目录缺少 build 链接，启动器拒绝缺少 libflashmla_hcu.so 的运行。在 build/r8drain 下链接 build 至上一级，确认源库 SHA256 为 efa66de664164628b2b53b37d4aa084cf37b470f8a1b32599d414524783aa605。1433454 原参数重提。
