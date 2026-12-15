@@ -19,6 +19,10 @@ elif [[ ${CP8_ORDER:-} == save ]]; then
     if [[ ${CP8_R7_SPLIT_LDS:-0} == 1 ]]; then
         out="${1:-$root/build/libr7_split_csa.so}"
         extra+=(-DCP8_R7_SPLIT_LDS)
+        if [[ ${CP8_R8_CSA_BUILD:-} == stable ]]; then
+            out="${1:-$root/build/libr8_stable_csa.so}"
+            extra+=(-DCP8_R8_STABLE_CSA)
+        fi
     fi
 elif [[ ${CP8_R7_SPLIT_LDS:-0} == 1 ]]; then
     out="${1:-$root/build/libr7_split.so}"

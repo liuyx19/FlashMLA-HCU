@@ -7,7 +7,7 @@ from test_compact import measure
 
 P,I,S=ct.c_void_p,ct.c_int,ct.c_size_t
 api=ct.CDLL("build/libr8_lt_plan.so")
-api.r8_lt_open.argtypes=[P,P,I,I,I,S]
+api.r8_lt_open.argtypes=[P,P,I,I,I,S,P,P,I]
 api.r8_lt_run.argtypes=[P]*7+[S,I,P,P]
 api.r8_lt_close.argtypes=[P]
 api.r8_lt_close.restype=None
@@ -31,9 +31,15 @@ def trial(m):
     used=S()
     args=[t.data_ptr() for t in (a,w,sx,sw,out,scratch)]
     stream=torch.cuda.current_stream().cuda_stream
-    rc=api.r8_lt_open(ct.byref(ctx),ct.byref(count),m,n,k,len(scratch))
-    print("PLANS",m,rc,count.value,flush=True)
-    if rc:
+    for mode in (0,1,2):
+        rc=api.r8_lt_open(ct.byref(ctx),ct.byref(count),m,n,k,len(scratch),
+                          sx.data_ptr(),sw.data_ptr(),mode)
+        print("PLANS",m,mode,rc,count.value,flush=True)
+        if not rc and count.value and mode!=2:
+            break
+        if ctx.value:
+            api.r8_lt_close(ctx)
+    else:
         return
     try:
         for ix in range(count.value):
@@ -48,7 +54,7 @@ def trial(m):
             parent=measure(control)
             run()
             diff=int((out.view(torch.int16)!=ref.view(torch.int16)).sum())
-            print("LTPLAN",m,ix,used.value,diff,parent,measure(linear),measure(run),flush=True)
+            print("LTPLAN",m,mode,ix,used.value,diff,parent,measure(linear),measure(run),flush=True)
     finally:
         torch.cuda.synchronize()
         api.r8_lt_close(ctx)

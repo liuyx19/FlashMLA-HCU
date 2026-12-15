@@ -26,17 +26,21 @@ struct Plan {
 }
 #define LT_CHECK(expr) do { auto rc=(expr); if(rc!=HIPBLAS_STATUS_SUCCESS) { \
     fprintf(stderr,"lt_plan.hip:%d status %d\n",__LINE__,int(rc)); return int(rc); } } while (0)
-extern "C" int r8_lt_open(void** dst, int* count, int m,int n,int k,size_t max_bytes) {
+extern "C" int r8_lt_open(void** dst, int* count, int m,int n,int k,size_t max_bytes,
+                          const void* sx, const void* sw, int mode) {
     *dst=nullptr;
     *count=0;
     auto p=std::make_unique<Plan>();
     LT_CHECK(hipblasLtCreate(&p->handle));
-    LT_CHECK(hipblasLtMatmulDescCreate(&p->op,HIPBLAS_COMPUTE_32I,HIP_R_32F));
+    LT_CHECK(hipblasLtMatmulDescCreate(&p->op,mode==1 ? HIPBLAS_COMPUTE_32F : HIPBLAS_COMPUTE_32I,
+                                       mode==2 ? HIP_R_32I : HIP_R_32F));
     hipblasOperation_t trans=HIPBLAS_OP_T;
     LT_CHECK(hipblasLtMatmulDescSetAttribute(p->op,HIPBLASLT_MATMUL_DESC_TRANSA,&trans,sizeof(trans)));
     auto scale=HIPBLASLT_MATMUL_MATRIX_SCALE_OUTER_VEC_32F;
     for (auto kind : {HIPBLASLT_MATMUL_DESC_A_SCALE_MODE,HIPBLASLT_MATMUL_DESC_B_SCALE_MODE})
         LT_CHECK(hipblasLtMatmulDescSetAttribute(p->op,kind,&scale,sizeof(scale)));
+    LT_CHECK(hipblasLtMatmulDescSetAttribute(p->op,HIPBLASLT_MATMUL_DESC_A_SCALE_POINTER,&sw,sizeof(sw)));
+    LT_CHECK(hipblasLtMatmulDescSetAttribute(p->op,HIPBLASLT_MATMUL_DESC_B_SCALE_POINTER,&sx,sizeof(sx)));
     LT_CHECK(hipblasLtMatrixLayoutCreate(&p->weight,HIP_R_8I,k,n,k));
     LT_CHECK(hipblasLtMatrixLayoutCreate(&p->x,HIP_R_8I,k,m,k));
     LT_CHECK(hipblasLtMatrixLayoutCreate(&p->y,HIP_R_16BF,n,m,n));
@@ -63,4 +67,4 @@ extern "C" int r8_lt_run(Plan* p, const void* input, const void* weight, const v
     return int(hipblasLtMatmul(p->handle,p->op,&a,weight,p->weight,input,p->x,&b,output,p->y,
                                output,p->y,&h.algo,scratch,bytes,stream));
 }
-extern "C" void r8_lt_close(Plan* p) { delete p; }
+extern "C" void r8_lt_close(Plan* p) { delete p; return; }

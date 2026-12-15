@@ -2302,6 +2302,63 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         for (int pos = tidx; pos < valid_count; pos += 256)
             sIdx[pos] = gIndices[pos];
         __syncthreads();
+#elif defined(CP8_R8_STABLE_CSA)
+        // Ten 64-lane segments cover the 640 CSA slots. Below 5632 B, so
+        // these offsets do not alias the high indices kept at byte 10240.
+        auto* segments = reinterpret_cast<uint32_t*>(sIdx + 640);
+        for (int pos = tidx; pos < 640; pos += 256) segments[pos] = 0;
+        __syncthreads();
+        const int bits = params.s_kv > 1 ? 32 - __clz(params.s_kv - 1) : 1;
+        const int shift = bits > 6 ? bits - 6 : 0;
+        int value[3], slot[3], intra[3];
+        #pragma unroll
+        for (int i = 0; i < 3; ++i) {
+            const int pos = i * 256 + tidx;
+            int id = pos < eff_topk ? __ldg(gIndices + pos) : -1;
+            bool valid = id >= 0 && id < params.s_kv && pos < 640;
+            int bucket = valid ? (id >> shift) : 0;
+            auto peers = __ballot(valid);
+            #pragma unroll
+            for (int b = 1; b < 64; b <<= 1) {
+                auto test = __ballot((bucket & b) != 0);
+                peers &= (bucket & b) ? test : ~test;
+            }
+            value[i] = id;
+            slot[i] = valid ? (pos >> 6) * 64 + bucket : -1;
+            intra[i] = __popcll(peers & ((1ull << lane_idx) - 1));
+            if (valid && !intra[i]) segments[slot[i]] = __popcll(peers);
+        }
+        __syncthreads();
+        if (!warp_idx) {
+            uint32_t prefix[10], sum = 0;
+            #pragma unroll
+            for (int i = 0; i < 10; ++i) {
+                prefix[i] = sum;
+                sum += segments[i * 64 + lane_idx];
+            }
+            uint32_t count = sum;
+            #pragma unroll
+            for (int d = 1; d < 64; d <<= 1) {
+                uint32_t previous = __shfl_up(sum,d);
+                if (lane_idx >= d) sum += previous;
+            }
+            #pragma unroll
+            for (int i = 0; i < 10; ++i)
+                segments[i * 64 + lane_idx] = sum - count + prefix[i];
+            if (lane_idx == 63) sHist[64] = sum;
+        }
+        __syncthreads();
+        valid_count = __builtin_amdgcn_readfirstlane(static_cast<int>(sHist[64]));
+        #pragma unroll
+        for (int i = 0; i < 3; ++i) {
+            if (slot[i] >= 0) {
+                int pos = segments[slot[i]] + intra[i];
+                sIdx[pos] = value[i];
+                if (params.saved_indices)
+                    params.saved_indices[s_q_idx * 640 + pos] = value[i];
+            }
+        }
+        __syncthreads();
 #else
         if (tidx < 64) sHist[tidx] = 0u;
         __syncthreads();

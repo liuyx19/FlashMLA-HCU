@@ -21,6 +21,16 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
                                         ) {
     int r=blockIdx.x, t=threadIdx.x;
     int len=lengths[r];
+#ifdef R8_RESAMPLE
+    if (len<512 && track) {
+        if (!t) {
+            atomicOr(status,8);
+            int at=atomicAdd(status+1,1);
+            status[2+at]=r;
+        }
+        return;
+    }
+#endif
     if (len<512 || len>cap) {
         if (!t) atomicOr(status,16);
         return;

@@ -17,6 +17,12 @@ for item in "$@"; do
         tail) src="$dir/tail.hip"; flags=() ;;
         finish) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1) ;;
         finish4) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1 -DR8_BINS=4) ;;
+        resample) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4) ;;
+        rank[0-9]*)
+            rank=${item#rank}
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1
+                    -DR8_GUARD=1 "-DR8_RANK=${rank%_tails}")
+            [[ "$item" == *_tails ]] && flags+=(-DR7_TAILS=1) ;;
         bins4|bins8|bins16|bins4a|bins8a|bins16a|append)
             src=experiments/cp8_fusion/r7/select.hip; flags=()
             if [[ "$item" == bins* ]]; then
@@ -30,6 +36,11 @@ for item in "$@"; do
         front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
         ceil) src="$dir/ceil.hip"; flags=() ;;
         lt_plan) src="$dir/lt_plan.hip"; flags=(); link=(-L"$ROCM_PATH/lib" -lhipblaslt) ;;
+        stable_csa)
+            CP8_ORDER=save CP8_R7_SPLIT_LDS=1 CP8_R8_CSA_BUILD=stable AICC="$ROCM_PATH/bin/aicc" \
+                HYTLASS_ROOT="${HYTLASS_ROOT:-../../../third_party/hytlass}" bash build.sh
+            sha256sum build/libr8_stable_csa.so
+            continue ;;
         panel4|panel8|panel4d|panel8d|panel4b|panel8b|panel4bd|panel8bd|panel[48]bp|panel[48]bz|panel[48]bpz)
             src="$dir/panels.hip"; flags=("-DR8_PANEL_WAVES=${item:5:1}")
             if [[ "$item" == *b* ]]; then flags+=(-DR8_PANEL_BUILTIN=1); fi

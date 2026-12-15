@@ -5,6 +5,14 @@ void prefix_bound(const float *prefix, const int *ks, const int *ke, float *boun
                   float *values, int *ids, int *counts, int *invalid, int n, int cap, int width,
                   const int *lengths=nullptr) {
     constexpr int bins=1024, replicas=R8_BOUND;
+#ifdef R8_RANK
+    // A sample rank can overshoot. The matching selector must enqueue every
+    // row below 512 for dense repair. Never accept an undersized output.
+    constexpr unsigned rank=R8_RANK;
+    static_assert(rank>0 && rank<=512);
+#else
+    constexpr unsigned rank=512;
+#endif
     int row=blockIdx.x, t=threadIdx.x, wave=t/64, lane=t%64;
     if (!t && lengths && lengths[row]!=ke[row]) atomicOr(invalid,32);
     if (ks[row]!=0 || ke[row]<n || ke[row]>width) {
@@ -54,11 +62,11 @@ void prefix_bound(const float *prefix, const int *ks, const int *ke, float *boun
     unsigned before=scan-total;
     #pragma unroll
     for (int h=0;h<3;h++) if (wave>h) before+=totals[h];
-    if (before<512 && before+total>=512) {
+    if (before<rank && before+total>=rank) {
         int at=bins-1-t*4;
         for (int j=0;j<3;j++) {
             before+=freq[j];
-            if (before<512) --at;
+            if (before<rank) --at;
         }
         // Bucket zero includes all values below base. Its conservative bound
         // is -infinity, which will trigger the dense path on over-capacity.
@@ -72,7 +80,7 @@ void prefix_bound(const float *prefix, const int *ks, const int *ke, float *boun
     if (limit==ordered(-INFINITY) || int(limit>>16)==base+bins-1) {
         __shared__ unsigned left;
         __syncthreads();
-        if (!t) { left=512; hi=0; }
+        if (!t) { left=rank; hi=0; }
         #pragma unroll
         for (int pass=0;pass<2;++pass) {
             hist[0][t]=0;
