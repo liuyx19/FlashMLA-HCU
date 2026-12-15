@@ -1,0 +1,18 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -28,0 +29,6 @@
++    cut=int(r8.options.get("CP8_R8_CHUNK","0"))
++    if cut and rank and kind.startswith("live"):
++        from cp8_r8_prefetch import drain,pending
++        part=r8.library("part"+str(rank)+("_tails" if tail else ""),"r8_chunk",13,8)
++    else:
++        cut=0
+@@ -35,0 +42,8 @@
++            if cut and pending.get() and rest[-5]<cut<rest[-6] and cut%128==0:
++                args=(q,k,sf,wt.data_ptr(),lengths.data_ptr(),*rest[:-1])
++                rc=part(*args,rest[-5],cut,rest[-1])
++                if rc:
++                    return rc
++                drain()
++                r8.hits.append("chunk_"+str(cut))
++                return part(*args,cut,rest[-6],rest[-1])

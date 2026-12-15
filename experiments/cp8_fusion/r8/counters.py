@@ -34,18 +34,38 @@ def collect(version):
     select=function("build/libr7_select.so","r7_track",5,2)
     m19=function("../replay-bundle/repo/runtime/overlay-p/m19_topk_1024_4096.so","m8_launch",5,2)
     ref=None
-    for lib in ("r7_rotcompact","r8_guard_w" if version=="B" else "r8_refine_w"):
+    for lib in ("r7_rotcompact",{"A":"r8_refine_w","B":"r8_guard_w","C":"r8_live64"}[version]):
+        sampled=lib=="r8_live64"
         if lib=="r8_guard_w":
             select=function("build/libr8_bins4.so","r7_track",5,2)
-        checked=lib=="r8_guard_w"
+        checked=lib=="r8_guard_w" or sampled
         fn=function("build/lib"+lib+".so","r8_checked" if checked else "r7_compact",13 if checked else 12,6)
         def pack(qp,kp,sp,wp,*args):
             wt=w.view(-1,32,32).transpose(1,2).contiguous() if lib.startswith("r8") else w
             if checked:
                 return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
             return fn(qp,kp,sp,wt.data_ptr(),*args)
-        out,status=cp8_compact.select(q,k,sf,w,ks,ke,original,pack,16,0,16384,n//8,
-                                      selector=select,repair=m19)
+        if sampled:
+            shuffle=function("build/libr8_spread.so","r8_spread",4,2)
+            restore=function("build/libr8_spread.so","r8_restore",4,2)
+            select=function("build/libr8_resample.so","r7_track",5,2)
+            step=(n-16384)//4096
+            keys,scale=torch.empty_like(k),torch.empty_like(sf)
+            invoke(shuffle,[k,sf,keys,scale],[n,step])
+            def issue(fn,v,i,c,out,flags,cap):
+                out.fill_(-1)
+                invoke(fn,[v,i,c,out,flags],[m,cap])
+                invoke(restore,[out,ks,ke,flags],[m,step])
+                return out,flags
+            out,flags=cp8_compact.select(q,keys,scale,w,ks,ke,original,pack,16,0,4096,n//8,
+                                          selector=select,repair=m19,defer=issue)
+            status,count=flags[:2].tolist()
+            if status==8 and 0<count<=32:
+                cp8_compact.repair_rows((q,k,sf,w,ks,ke),flags[2:2+count],out,original,m19)
+                status=0
+        else:
+            out,status=cp8_compact.select(q,k,sf,w,ks,ke,original,pack,16,0,16384,n//8,
+                                          selector=select,repair=m19)
         assert not status
         picked=out.sort(1).values
         if ref is not None:
@@ -71,5 +91,5 @@ def collect(version):
 
 if __name__=="__main__":
     version=sys.argv[-1] if len(sys.argv)>1 else "A"
-    assert version in ("A","B")
+    assert version in ("A","B","C")
     collect(version) if sys.argv[1:2]==["collect"] else launch(version)

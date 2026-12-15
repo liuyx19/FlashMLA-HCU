@@ -10,6 +10,7 @@ restore=function("build/libr8_spread.so","r8_restore",4,2)
 select=function("build/libr8_resample.so","r7_track",5,2)
 replay="replay" in sys.argv
 grid="grid" in sys.argv
+chunk="chunk" in sys.argv
 if replay:
     select=function("build/libr8_mark.so","r7_track",5,2)
     scatter=function("build/libr8_replay_tie.so","r8_tie",5,4)
@@ -39,7 +40,9 @@ def check(m,n,kind):
     raw=torch.arange(n,device=q.device)
     permutation=torch.where(raw<span,(raw%4096)*stride+raw//4096,raw)
     assert torch.equal(raw,permutation.sort().values)
-    if grid:
+    if chunk:
+        ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*4
+    elif grid:
         ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*12
     else:
         ranks=[96,64,48,32] if kind=="normal" else [64]
@@ -50,9 +53,17 @@ def check(m,n,kind):
         family="live" if "live" in sys.argv else "fast"
         if grid: family="grid"
         fn=function(f"build/libr8_{family}{rank}{suffix}.so","r8_checked",13,6)
+        if chunk:
+            cut=(0,8192,16384,32768)[trial]
+            part=function(f"build/libr8_part{rank}{suffix}.so","r8_chunk",13,8)
+            order=int(n==262144)
         def pack(qp,kp,sp,wp,*args):
             wt=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w
             wt=wt.view(-1,32,32).transpose(1,2).contiguous()
+            if chunk and cut:
+                packed=(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args[:-1])
+                rc=part(*packed,4096,cut,args[-1])
+                return rc or part(*packed,cut,n,args[-1])
             return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
         cap=n if kind=="ties" else max(8192,n//16)
         def issue(fn,values,ids,used,out,status,cap):
@@ -92,6 +103,13 @@ def check(m,n,kind):
                         assert torch.equal(v[sl][mask].view(torch.int32),got[mask].view(torch.int32))
                 return code,repaired,int(c.min()),int(c.max())
         code,rep,lo,hi=run(True)
+        if chunk:
+            if not trial:
+                control=(code,rep,lo,hi)
+            assert control==(code,rep,lo,hi)
+            assert kind=="invalid" or not code
+            print("CHUNK",m,n,kind,cut,rank,lo,hi,rep,code,measure(run) if not code else 0,flush=True)
+            continue
         print("GRID" if grid else "SPREAD",m,n,order if grid else kind,rank,cap,lo,hi,rep,code,measure(run) if not code else 0,flush=True)
 
 

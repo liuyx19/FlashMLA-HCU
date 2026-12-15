@@ -253,3 +253,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1431661](cp8-r8-page-real.csv) 五例 154.960 → 136.105 ms，降低 12.17%。各 56 次 direct_page、direct_sample、read_both、compact_meta，全部 35 轮较 R7 更快。
 - [1431709](cp8-r8-gate-double.csv) FP32 投影提前，配对首轮对两个版本均调用 bind，预取包装覆盖标志造成重复注册。early_gate 和 gate_unused 同时出现，不采信时延。1431763 在上版的 proj.patch 后加 single.patch（标志移到类上），build/r8single。正式候选无此钩子。
 - 1431788 在 page.patch 后加 deq.patch，build/r8deq，开 DEQ=1，在原 SWA 广播流中提前解量化，同时做工作区身份校验。
+
+### 分段打分与复测
+
+- [1431165 细分](cp8-r8-breakdown.csv) 由 breakdown.py 生成。524288 的 Indexer 区间 40.424 → 33.696 ms，Attention 调用区间 2.852 → 3.531 ms，其中 FlashMLA 区间 2.190 → 2.164 ms。各段包含各自的异步等待，不能直接相加或把跨流等待归因给计算核。
+- 1431860 与 1431900 的两轮校准均只测到 256 MiB 写入，读量接近零，丢弃全组计数。1431932 用已通过 A 和 B 校准的 a02r1n12 重新测试 counters C。
+- [1431927](cp8-r8-chunk.csv) 单卡 spread live chunk，32 组。与整段对照的拒绝标志、修复行数和候选极值一致，有效分值逐位相同，选中集合与原始稠密打分一致。加入 part64 part64_tails part48 part48_tails part32 构建项。1431942 在 page.patch 上增加 chunk.patch，build/r8chunk，开启 READ、META、MAP、DELAY=extra、CHUNK=16384，在打分的中间提交备用页广播。
