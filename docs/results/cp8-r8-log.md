@@ -485,3 +485,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 1434504 通过 aligned.table 导出 [G 的 32 条逐卡记录](cp8-r8-aligned-G-cost.csv) 与[通信明细](cp8-r8-aligned-G-collectives.csv)。最长 Full 主机发射中位数 84，单次回读 8 B。插桩使该例通信区间增至 251.61 ms，不作净耗时。
 
 - [1434505 独立 G](cp8-r8-standaloneG.csv) 六例使用 independent.py 1434505 加 --single 检查。48 份逐卡记录、208 次调用和 96 次状态核验，按库名对主测所有已载入库汇总，独立运行记录的 22 个库哈希均一致。选项只差 CP8_R8_TEST 的配对标签。
+
+- 1434519 使用 recovery.py ../replay-results/fusion-1434519 docs/results/cp8-r8-recoveryG.csv 复核，[强制溢出](cp8-r8-recoveryG.csv) 80/80 物理和逻辑索引逐位一致，随后重映射并消费，48 次原生交接，32 次中等宽度，持久状态均通过。
