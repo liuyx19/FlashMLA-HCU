@@ -34,6 +34,20 @@ if (mask) {
     if (base + count > compact.capacity) {
         errors |= 2;
     } else {
+#ifdef R8_BITS
+        // Each lane usually has zero or one live position. Keep all eight
+        // source values in named registers so indexing needs no local array.
+        for (unsigned bits=mask;bits;bits&=bits-1) {
+            const unsigned j=__builtin_ctz(bits);
+            const floatx4 a=c_out[mu][0], b=c_out[mu][1];
+            const float v0=(j&1)?a[1]:a[0], v1=(j&1)?a[3]:a[2];
+            const float v2=(j&1)?b[1]:b[0], v3=(j&1)?b[3]:b[2];
+            const float value=(j&4)?((j&2)?v3:v2):((j&2)?v1:v0);
+            const int at=row*compact.capacity+base++;
+            out[at]=value;
+            compact.ids[at]=left+(j>>2)*64+(j&3)*4;
+        }
+#else
         #pragma unroll
         for (int j = 0; j < 8; ++j) {
             if (mask & (1u << j)) {
@@ -42,6 +56,7 @@ if (mask) {
                 compact.ids[at] = left + (j / 4) * 64 + (j % 4) * 4;
             }
         }
+#endif
     }
 }
 if (errors) atomicOr(compact.invalid, errors);

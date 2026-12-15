@@ -1,0 +1,8 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -32,0 +33,2 @@
++        if r8.options.get("CP8_R8_BITS")=="1" and rank in (36,56) and not interior:
++            family="bits"
+@@ -49,0 +52,2 @@
++                if family=="bits":
++                    r8.hits.append("bits_emit")

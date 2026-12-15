@@ -5,6 +5,10 @@ export ROCM_PATH=/public/software/compiler/dtk-26.04
 export HIP_PATH="$ROCM_PATH/hip"
 export HIPCC_COMPILE_FLAGS_APPEND=--gcc-toolchain=/public/software/compiler/gcc-11.4.0
 dir=experiments/cp8_fusion/r8
+if [[ $# == 1 && "$1" == release ]]; then
+    source "$dir/libraries.sh"
+    set -- "${r8_libraries[@]}"
+fi
 mkdir -p build
 for item in "$@"; do
     src=s4b-attention-8rank/chain_source/native/dg_hist_score/score.hip
@@ -14,7 +18,7 @@ for item in "$@"; do
         flags+=(-DR7_COMPACT=1)
     fi
     case "${item#dense_}" in
-        tail) src="$dir/tail.hip"; flags=() ;;
+        tail|tail_v2) src="$dir/tail.hip"; flags=() ;;
         finish) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1) ;;
         finish4) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1 -DR8_BINS=4) ;;
         resample) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4) ;;
@@ -32,7 +36,7 @@ for item in "$@"; do
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
             flags+=("-I$(dirname "$src")")
             src="build/$item.hip" ;;
-        rank[0-9]*|fast[0-9]*|live[0-9]*|grid[0-9]*|part[0-9]*|body[0-9]*|pull[0-9]*|both[0-9]*)
+        rank[0-9]*|fast[0-9]*|live[0-9]*|grid[0-9]*|part[0-9]*|body[0-9]*|pull[0-9]*|both[0-9]*|bits[0-9]*)
             rank=${item:4}
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1
                     -DR8_GUARD=1 "-DR8_RANK=${rank%_tails}")
@@ -40,6 +44,10 @@ for item in "$@"; do
                 flags+=(-DR8_EMIT_8=1 -DR8_GROUPING=1)
             elif [[ "$item" == body* ]]; then
                 flags+=(-DR8_EMIT_8=1 -DR8_PREFIX_CTA=1)
+                src="$dir/chunk.hip"
+            elif [[ "$item" == bits* ]]; then
+                flags+=(-DR8_EMIT_8=1 -DR8_BITS=1)
+                [[ "$rank" == 24 ]] && flags+=(-DR8_PREFIX_CTA=1)
                 src="$dir/chunk.hip"
             elif [[ "$item" == pull* || "$item" == both* ]]; then
                 flags+=(-DR8_EMIT_8=1)
@@ -111,7 +119,7 @@ for item in "$@"; do
                 bucketww*) flags+=(-DR8_INT_WAVES=8)
                     if [[ "$item" == *0 ]]; then flags+=(-DR8_ZERO=1); fi ;;
             esac ;;
-        joint) src="$dir/joint.hip"; flags=() ;;
+        joint|joint_v2) src="$dir/joint.hip"; flags=() ;;
         back) src="$dir/back.hip"; flags=(-DR8_OUTPUT_DESCRIPTOR=1 -DR8_INTRINSIC=1) ;;
         split) src="$dir/joint.hip"; flags=(-DR8_SPLIT=1) ;;
         raw) flags+=(-DR8_RAW=1) ;;

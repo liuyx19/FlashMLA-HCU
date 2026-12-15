@@ -13,6 +13,8 @@ hashes = {}
 @lru_cache(None)
 def library(name, symbol, ptrs, ints):
     import cp8_r7
+    if name in ("joint","tail") and options.get("CP8_R8_PROJECTIONS")=="v2":
+        name+="_v2"
     path = cp8_r7.build / f"libr8_{name}.so"
     hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     fn = getattr(ctypes.CDLL(str(path)), symbol)

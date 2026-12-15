@@ -87,6 +87,9 @@ def verify(folders,rows,mode):
                             maxima[name]=max(maxima[name],item[metric])
     assert counts=={"measured":9216,"warm":7040,"state":2048},counts
     assert len(versions)==1 and sum(versions.values())==512,versions
+    if trial.get("CP8_R8_PROJECTIONS")=="v2":
+        assert {Path("build/libr8_joint_v2.so"),Path("build/libr8_tail_v2.so")}<=builds.keys()
+        assert not {Path("build/libr8_joint.so"),Path("build/libr8_tail.so")} & builds.keys()
     for lib,digest in builds.items():
         assert hashlib.sha256(lib.read_bytes()).hexdigest()==digest,lib
     print("versions",versions,"coverage",counts,"options",trial)

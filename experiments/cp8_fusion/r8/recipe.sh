@@ -7,15 +7,15 @@ for name in "${!CP8_R8_@}"; do
         *) unset "$name" ;;
     esac
 done
-for name in joint tail front guard_w guard_w_tails bins4 stable_csa resample spread \
-            checked_gather repair subset body24 part24 part36 part36_tails part56 part56_tails \
-            live24 live36 live56 live36_tails live56_tails; do
+source experiments/cp8_fusion/r8/libraries.sh
+for name in "${r8_libraries[@]}"; do
     if [[ ! -s build/libr8_$name.so ]]; then
         echo "missing build/libr8_$name.so" >&2
         return 1
     fi
 done
 export CP8_R8_QA=joint CP8_R8_Q=hip CP8_R8_OB=joint CP8_R8_RMS=1
+export CP8_R8_PROJECTIONS=v2
 export CP8_R8_INDEX=tail CP8_R8_SPARSE=1 CP8_R8_FRONT=graph CP8_R8_FRONT_LOCAL=1
 export CP8_R8_BANDS_MODE=batch CP8_R8_SCORE=guard_w CP8_R8_JOIN=16 CP8_R8_MEDIUM=range
 export CP8_R8_BINS=4 CP8_R8_EARLY=1 CP8_R8_FAST=both

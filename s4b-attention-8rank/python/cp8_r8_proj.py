@@ -1,7 +1,4 @@
 """Local W8A8 projections only. Unsupported tensor-parallel cases use the caller."""
-import ctypes
-import hashlib
-from functools import lru_cache
 import torch
 import cp8_r7
 import cp8_r8 as r8
@@ -10,14 +7,8 @@ from lightop.quant import per_token_quant_int8
 from sglang.srt.layers.quantization.compressed_tensors import quant_ops
 
 
-@lru_cache(None)
 def library():
-    path = cp8_r7.build/"libr8_tail.so"
-    r8.hashes["tail"] = hashlib.sha256(path.read_bytes()).hexdigest()
-    fn = ctypes.CDLL(str(path)).r8_tail
-    fn.argtypes = [ctypes.c_void_p]*7 + [ctypes.c_int]*3 + [ctypes.c_void_p]
-    fn.restype = ctypes.c_int
-    return fn
+    return r8.library("tail","r8_tail",7,3)
 
 
 def small(a,w,sx,sw,cfg,positions=None,table=None):

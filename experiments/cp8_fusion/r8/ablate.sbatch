@@ -24,6 +24,7 @@ case "$1" in
     splits) flag=CP8_R8_SPLITS ;;
     undo) flag=CP8_R8_UNDO ;;
     fetch) flag=CP8_R8_FETCH ;;
+    bits) flag=CP8_R8_BITS ;;
     repair) flag=CP8_R8_REPAIR ;;
     subset) flag=CP8_R8_SUBSET ;;
     wait) flag=CP8_R8_WAIT ;;

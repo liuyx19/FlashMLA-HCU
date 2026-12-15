@@ -353,3 +353,12 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - 1432690 使用 build/r8move，SAMPLE=tight 和 WIDE_CP=1，CHUNK 从 16384 改为 32768，先开后关。复算 ablate.py 1432690 CP8_R8_CHUNK docs/results/cp8-r8-ab-later.csv 16384。
 - 1432745 用 build/r8repeat，基于 E 和 cp8_r8_repeat.py，TRACE=repeat，WARM=2，REPS=2。四个 N 各取 Full 和 Reuse，首次预热专门在一份固定输入上运行 8 次，逐次回放实际顺序，验证 INT8、尺度、最大值、LSE，再恢复第一次结果。产物用 repeat.py 1432745 docs/results/cp8-r8-repeat.csv 收集，不能作性能样本。
+
+### E 的配对消融与发布检查
+
+- [1432615](cp8-r8-ab-splits.csv) 两段分块的五例净收益 0.145 ms，未校正候选反而慢 0.333 ms。保留 16。[1432655](cp8-r8-ab-undo.csv) 恢复列号合并及保留键值，净改善 0.194 ms，但原始耗时多 0.820 ms，最长形状还略慢，保留试验补丁。
+- [1432686](cp8-r8-ab-fetch.csv) f11r2n15 同节点，R7 224.710 → 224.325，副流取页 194.233 → 206.630，净慢 12.783 ms。该节点绝对耗时高，未用于全量推算。[1432690](cp8-r8-ab-later.csv) 晚交 Extra 五例净慢 0.030 ms，沿用 16384。
+- [1432745](cp8-r8-repeat.csv) 4096、65536、130000、524288 L2 与 L3，固定同一输入 8×8×8 次，首轮为对照。R7 次序、LSE、量化及尺度变化 512 次，各轮最大值不变，R8 所有项变化数为零，按序重放均通过。
+- [1432766](cp8-r8-bits.csv) 编译 bits24 bits36 bits36_tails bits56 bits56_tails，spread live chunk body tight test=ref,bits,bits,ref。32 点通过，前四个普通形状有小收益，262144 列略慢。[指令](cp8-r8-isa-bits.csv) 全有效的 24 版 171 个 VGPR。1432802 E 加 bits.patch，BITS=1，只对四个较小形状切换写回。
+- 增加统一 libraries.sh 和 build.sh release。build/r8rebuild 首次编译缺少 third_party/kerutils，补链接后完成，HYTLASS_ROOT 显式指向工程固定版本。stable_csa 二进制与早期编译字节不同，原路径重编亦不同。用 R7 isa.inspect 和 llvm-objcopy 提取，三份 gfx936 设备的 .text 哈希均为 b34213767c799f6fca464659b7b122694b180d8bfb588bfc5c72fab9078c7143。保留原始已测库。
+- 小行投影在 feefbf4 之后为双投影扩展了内核形参，新建尾部和联合库 tail_v2、joint_v2，用 PROJECTIONS=v2 统一分发。两者与独立目录重建产物的 SHA256 一致，原库保留。[1432817](cp8-r8-stress-v2.csv) stress_tail tail tail_v2，六组投影各 60 个输入，两个实现均通过。1432829 在 build/r8vproj，选 6 个 L24 和三个不同模式的 T8 短尾。
