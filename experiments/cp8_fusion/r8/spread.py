@@ -11,6 +11,7 @@ select=function("build/libr8_resample.so","r7_track",5,2)
 replay="replay" in sys.argv
 grid="grid" in sys.argv
 chunk="chunk" in sys.argv
+part_kind="body" if "body" in sys.argv else "part"
 if replay:
     select=function("build/libr8_mark.so","r7_track",5,2)
     scatter=function("build/libr8_replay_tie.so","r8_tie",5,4)
@@ -55,7 +56,7 @@ def check(m,n,kind):
         fn=function(f"build/libr8_{family}{rank}{suffix}.so","r8_checked",13,6)
         if chunk:
             cut=(0,8192,16384,32768)[trial]
-            part=function(f"build/libr8_part{rank}{suffix}.so","r8_chunk",13,8)
+            part=function(f"build/libr8_{part_kind}{rank}{suffix}.so","r8_chunk",13,8)
             order=int(n==262144)
         def pack(qp,kp,sp,wp,*args):
             wt=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w

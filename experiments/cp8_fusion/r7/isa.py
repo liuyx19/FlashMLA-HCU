@@ -52,8 +52,13 @@ if __name__=="__main__":
         if Path(arg).stem not in ("libr7_select","libr7_pages","libr7_publish","libr7_dense","libr7_quant",
                                  "libr8_finish","libr8_finish4","libr8_sort","libr8_stable",
                                  "libr8_bins4","libr8_bins8","libr8_bins16","libr8_bins4a",
-                                 "libr8_bins8a","libr8_bins16a","libr8_append"):
+                                 "libr8_bins8a","libr8_bins16a","libr8_append",
+                                 "libr8_subset","libr8_repair","libr8_checked_gather"):
             assert any(r["v_mmac"] for r in data),arg
+        if Path(arg).stem in ("libr8_subset","libr8_repair"):
+            assert all(any(s in r["symbol"] for r in data) for s in ("read_query","write_top")),arg
+        if Path(arg).stem=="libr8_checked_gather":
+            assert any(r["global_load"] or r["buffer_load"] for r in data),arg
         if Path(arg).stem.startswith(("libr8_bins","libr8_finish","libr8_append")):
             assert all("select512" in r["symbol"] for r in data),arg
         print(arg,[(r["vgpr_count"],r["group_segment_fixed_size"],r["private_segment_fixed_size"],

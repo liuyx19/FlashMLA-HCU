@@ -436,7 +436,11 @@ struct Compact {
 #ifndef R8_WAVES
 #define R8_WAVES 1
 #endif
+#ifdef R8_PREFIX_CTA
+template <bool MTail, bool NTail, bool Interior=false>
+#else
 template <bool MTail, bool NTail>
+#endif
 __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persistent128_q16_kernel(
     const bf16_t* __restrict__ q, const uint8_t* __restrict__ k_payload,
     const int32_t* __restrict__ k_scale, const float* __restrict__ weights,
@@ -500,10 +504,15 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
     int last=contiguous ? count*(q_shard+1)/q_splits : count;
     for(int tile_m=first*BM; tile_m<last*BM; tile_m+=(contiguous?1:q_splits)*BM) {
         // Every wave votes on the same 32 Q rows before staging this K tile.
+#ifdef R8_PREFIX_CTA
+        if constexpr (!Interior)
+#endif
+        {
         const int probe_row = tile_m + (lane & 31);
         const bool overlap = probe_row < num_q_tokens &&
             tile_n < ke[probe_row] && tile_n + BN > ks[probe_row];
         if (__ballot(overlap) == 0) continue;
+        }
 
         // Do not decode K for CTAs whose assigned Q tiles are all masked.
         if (!k_ready) {
@@ -799,11 +808,18 @@ __global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persiste
         for (int mu = 0; mu < MTiles; ++mu) {
             const int row = tile_m + mu * 16 + (lane % 16);
             if (row >= num_q_tokens) continue;
+#ifdef R8_EMIT_8
+#ifdef R8_PREFIX_CTA
+            const int start = Interior ? 0 : ks[row];
+            const int end = Interior ? num_k_tokens : ke[row];
+#else
             const int start = ks[row];
             const int end = ke[row];
-#ifdef R8_EMIT_8
+#endif
 #include "emit.inc"
 #else
+            const int start = ks[row];
+            const int end = ke[row];
 #pragma unroll
             for (int nu = 0; nu < NTiles; ++nu) {
 #if defined(R8_RAW) && defined(R7_COMPACT)

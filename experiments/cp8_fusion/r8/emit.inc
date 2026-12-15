@@ -18,7 +18,11 @@ auto mark = [&](auto full) {
     }
     return mask;
 };
-const bool full = start <= tile_n && end >= tile_n + 128 && num_k_tokens >= tile_n + 128;
+const bool full =
+#ifdef R8_PREFIX_CTA
+    Interior ||
+#endif
+    (start <= tile_n && end >= tile_n + 128 && num_k_tokens >= tile_n + 128);
 const unsigned mask = full ? mark(std::true_type{}) : mark(std::false_type{});
 if (mask) {
     const int count = __builtin_popcount(mask);

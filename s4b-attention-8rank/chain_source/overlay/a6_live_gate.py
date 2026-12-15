@@ -98,9 +98,15 @@ def launch(backend, pool, layer, batch):
     for length,pitch in zip(lengths,strides):
         chunks.append(read_indices[base:base+length:page])
         base+=pitch
-    physical=((torch.cat(chunks) if packed else chunks[0])//page).long().contiguous()
-    selected = torch.full((start + pages,), -1, device=physical.device, dtype=torch.int32)
-    selected[start:].copy_(physical)
+    mapped=getattr(read_indices,"_r8_pages",None)
+    if mapped is not None and not packed and not start and mapped[2]==page and len(mapped[0])==pages:
+        import cp8_r8
+        selected,physical=mapped[:2]
+        cp8_r8.hits.append("direct_page")
+    else:
+        physical=((torch.cat(chunks) if packed else chunks[0])//page).long().contiguous()
+        selected = torch.full((start + pages,), -1, device=physical.device, dtype=torch.int32)
+        selected[start:].copy_(physical)
     transfer = arena[start:start + pages]
     source = pool.source_layer_of(layer_id)
     owner = pool._get_layer_owner_rank(source)

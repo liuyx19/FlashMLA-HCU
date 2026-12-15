@@ -21,17 +21,21 @@ for item in "$@"; do
         mark) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4 -DR8_MARK_SHORT=1) ;;
         replay_tie) src="$dir/replay_tie.hip"; flags=() ;;
         repair) src="$dir/repair.hip"; flags=() ;;
+        subset) src="$dir/subset.hip"; flags=() ;;
         emit4_w|emiteight_w|interior4_w|interioreight_w)
             python3 "$dir/emit_build.py" "$src" "$item"
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
             flags+=("-I$(dirname "$src")")
             src="build/$item.hip" ;;
-        rank[0-9]*|fast[0-9]*|live[0-9]*|grid[0-9]*|part[0-9]*)
+        rank[0-9]*|fast[0-9]*|live[0-9]*|grid[0-9]*|part[0-9]*|body[0-9]*)
             rank=${item:4}
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1
                     -DR8_GUARD=1 "-DR8_RANK=${rank%_tails}")
             if [[ "$item" == grid* ]]; then
                 flags+=(-DR8_EMIT_8=1 -DR8_GROUPING=1)
+            elif [[ "$item" == body* ]]; then
+                flags+=(-DR8_EMIT_8=1 -DR8_PREFIX_CTA=1)
+                src="$dir/chunk.hip"
             elif [[ "$item" == part* ]]; then
                 flags+=(-DR8_EMIT_8=1)
                 src="$dir/chunk.hip"

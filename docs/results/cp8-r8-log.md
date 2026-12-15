@@ -297,3 +297,11 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1431404](cp8-r8-warmC.csv) 八片完成，64 例 552.862 → 498.055 ms，61/64，526/576。L0、L2、L3、L24 分别降 6.09%、8.30%、4.67%、25.96%。五长 Full 降 11.27%，含 262147 降 11.25%。[逐卡](cp8-r8-ranks-warmC.csv) 复算 L3 的 32769 上 r0、1、4、6 的 R7 正式轮均等于采集，C 有 2 至 3 轮偏差不超过 0.0234375。其中 r0 预热 R7 也有同幅度偏差。双方 KV 检查各 5 处偏差，均在已有第 0 页。
 - [1432211](cp8-r8-comb-real.csv) 228.669 → 209.138 ms，节点的 R7 明显慢，降 8.54%。[1432229](cp8-r8-together-real.csv) 五长 152.926 → 131.487 ms，降 14.02%，35/35，双方有效行峰值 0.046875。130000 与 131072 仍走原生 ragged 选择。
 - 1432261 副本 overlay 漏冒号，未进入计算。已修正 padded.patch，1432280 重新提交。1432284 在相同配置关闭 INSPECT，打开 TRACE=tail，覆盖 32769 L0/L3、262147 L2、65539 L3 各 24 次正式重复。
+
+### D 前段与尾行数据
+
+- [1432280](cp8-r8-masked.csv) 6 个短尾，含预热 2016 个补齐行观测在 R8 的首个索引全部为 -1。[逐例](cp8-r8-mask-real.csv) 采集插桩不用于比较速度，有效峰值均为 0.03515625，补齐峰值 3.90625 与 2.78125。既有快照可能包含旧的补齐数据。保留完整输出检查。
+- [1432284](cp8-r8-tail-repeat.csv) 副本的 trial.sbatch 未设置 CP8_TAIL，记录为 24 轮普通复测，4 例有效行峰值都不超过 0.0234375，补齐峰值均为 2.78125。1432310 修正后重复采集，build/r8dtrace 的 D 加 PAD=1，1432317 同一副本采集长 Full、SWA、Reuse 的 EDGES。
+- [1432266](cp8-r8-ab-cpg.csv) T16 三例对照，同节点开关小行 gather，11.673 → 11.389 ms，扣除相应 R7 差别净降 0.106 ms。保留原设备组、对称显存分配和重排。
+- [1432294](cp8-r8-subset.csv) 单卡 36 点在保留 LightOp ragged Top-K 的同时合并数据搬运，随机与同分均比较并列集合。1432299 是 build/r8actions 内 D 单独切 SUBSET 的三例消融。
+- D 在 C 上加入 READ=1、META=1、MAP=1、DELAY=extra、CHUNK=16384、REPAIR=1、WAIT=late 和 SUBSET=1。跨流产生的页表标注主流使用，避免提前回收。构建 checked_gather、part32、part48、part48_tails、part64、part64_tails、repair、subset。另以 body 编译族去掉完整前缀上的逐行边界分支，依旧在发布前验证有效区间。[指令](cp8-r8-isa-body.csv) 完整前缀 176 VGPR，尾块版 178，均零溢出，1432329 单卡 spread live chunk body。

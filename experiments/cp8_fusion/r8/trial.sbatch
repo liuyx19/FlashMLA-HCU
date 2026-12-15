@@ -17,6 +17,7 @@ for key in "${!CP8_@}"; do
 done
 source experiments/cp8_fusion/r7/recipe.sh
 export CP8_PAIR=r7,r8 CP8_R7_KEEP_CACHE=1 CP8_SHARD=0
+if [[ "${CP8_R8_TRACE:-}" == tail ]]; then export CP8_TAIL=1; fi
 source ../../../experiments/flashmla8rank_baseline/native_env.sh
 export MASTER_PORT=$((21000 + SLURM_JOB_ID % 12000))
 hostname

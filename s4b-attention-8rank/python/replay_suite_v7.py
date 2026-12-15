@@ -233,6 +233,12 @@ try:
     layer=state['layer'];backend=state['backend']
     if r8_run:
      cp8_r8.bind(layer)
+     if os.getenv('CP8_R8_CPG')=='1':
+      import cp8_r8_cpg
+      cp8_r8_cpg.install()
+     if os.getenv('CP8_R8_READ')=='1':
+      import cp8_r8_read
+      cp8_r8_read.install(backend)
      if os.getenv("CP8_R8_SWA")=="early":
       import cp8_r8_prefetch
       cp8_r8_prefetch.install(layer,backend)

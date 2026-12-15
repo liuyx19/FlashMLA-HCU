@@ -66,6 +66,9 @@ def striped(args):
 
 
 def bind(layer):
+    if options.get("CP8_R8_META")=="1":
+        import cp8_r8_metadata
+        cp8_r8_metadata.install()
     if options.get("CP8_R8_AHEAD"):
         import cp8_r8_prep
         cp8_r8_prep.install(layer)

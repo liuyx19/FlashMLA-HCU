@@ -26,6 +26,12 @@ def screen(weights, tail, original, lengths, rank=None):
         kind={"8":"fast","live":"live"}.get(r8.options.get("CP8_R8_EMIT"),"rank")+str(rank)
     api = r8.library(kind+("_tails" if tail else ""),"r8_checked" if checked else "r7_compact",
                      13 if checked else 12,6)
+    cut=int(r8.options.get("CP8_R8_CHUNK","0"))
+    if cut and (rank in (48,64) or (rank==32 and not tail)) and kind.startswith("live"):
+        from cp8_r8_prefetch import drain,pending
+        part=r8.library("part"+str(rank)+("_tails" if tail else ""),"r8_chunk",13,8)
+    else:
+        cut=0
     def packed(q,k,sf,w,*rest):
         wt=weights
         if len(wt)%32:
@@ -33,6 +39,14 @@ def screen(weights, tail, original, lengths, rank=None):
         wt=wt.view(-1,32,32).transpose(1,2).contiguous()
         r8.hits.append(kind)
         if checked:
+            if cut and pending.get() and rest[-5]<cut<rest[-6] and cut%128==0:
+                args=(q,k,sf,wt.data_ptr(),lengths.data_ptr(),*rest[:-1])
+                rc=part(*args,rest[-5],cut,rest[-1])
+                if rc:
+                    return rc
+                drain(later=r8.options.get("CP8_R8_WAIT")=="late")
+                r8.hits.append("chunk_"+str(cut))
+                return part(*args,cut,rest[-6],rest[-1])
             return api(q,k,sf,wt.data_ptr(),lengths.data_ptr(),*rest)
         return api(q,k,sf,wt.data_ptr(),*rest)
     return packed
@@ -99,7 +113,15 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         spread=(r8.options.get("CP8_R8_SPREAD")=="1" and len(bands)==1 and
                 stream==other and not k.data_ptr()%16)
     keys,scales=k,sf
-    if spread:
+    pair=getattr(k,"_r8_sample",None) if spread else None
+    if pair is not None and pair[3]!=sf.data_ptr():
+        pair=None
+    if pair is not None:
+        keys,scales=pair[:2]
+        step_k=(width-16384)//4096
+        restore=r8.library("spread","r8_restore",4,2)
+        r8.hits.append("direct_sample")
+    elif spread:
         step_k=(width-16384)//4096
         keys,scales=torch.empty_like(k),torch.empty_like(sf)
         move=r8.library("spread","r8_spread",4,2)
@@ -172,8 +194,13 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                               first,cap,selector=selector,lengths=lens,repair=m19,
                               defer=issue,buffers=buffers)
         queue.append((sl,inputs,out,status,event))
+        if pair is not None:
+            status[:1].bitwise_or_(pair[2])
     if other!=stream:
         stream.wait_event(queue[-1][-1])
+    if r8.options.get("CP8_R8_DELAY") in ("both","extra"):
+        from cp8_r8_prefetch import join
+        join()
     info=([queue[0][3][:2].tolist()] if len(queue)==1 else
           torch.stack([status[:2] for _,_,_,status,_ in queue]).tolist())
     if any(code and not (code==8 and 0<count<=32) for code,count in info):
@@ -184,7 +211,11 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
     for (sl,inputs,out,status,_),(code,count) in zip(queue,info):
         if code:
             subset=status[2:2+count]
-            if unbanded:
+            if (unbanded and r8.options.get("CP8_R8_SUBSET")=="1" and out.is_contiguous()
+                    and not (q.data_ptr() | out.data_ptr()) % 16):
+                import cp8_r8_subset
+                cp8_r8_subset.repair(inputs,subset,out,native,base.prefix_score)
+            elif unbanded:
                 qr,wr,low,high=[x.index_select(0,subset) for x in
                                 (inputs[0],inputs[3],inputs[4],inputs[5])]
                 dense=torch.empty((count,width),device=q.device,dtype=torch.float32)
@@ -196,7 +227,18 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                 native(dense,high,out_offsets=low,out_indices=fixed)
                 out.index_copy_(0,subset.long(),fixed)
             else:
-                cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
+                if (r8.options.get("CP8_R8_REPAIR")=="1" and out.is_contiguous()
+                        and (inputs[0].data_ptr() | out.data_ptr()) % 16==0):
+                    repair=r8.library("repair","r8_repair",11,4)
+                    size=count*(8328+(width+512)*4)
+                    tmp=torch.empty(size,dtype=torch.uint8,device=q.device)
+                    rc=repair(*[x.data_ptr() for x in (*inputs,subset,out,tmp)],
+                              base.prefix_score,m19,len(out),width,count,size,stream.cuda_stream)
+                    if rc:
+                        raise RuntimeError(("R8 original-order repair",rc))
+                    r8.hits.append("fused_repair")
+                else:
+                    cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
             r8.hits.append(("repair_" if rank else "ties_")+str(count))
         dst = pages[sl]
         logical = raw[sl] if raw is not None else None

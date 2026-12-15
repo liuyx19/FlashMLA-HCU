@@ -298,6 +298,12 @@ def transform(source):
                 dsv4_dequantize_sparse_topk_out, self, cache, token_to_kv_pool,
                 core_attn_metadata, layer_id, compress_ratio, forward_batch,
 ''')
+    if os.getenv("CP8_R8_PAD") == "1":
+        key = "        swa_token_ids = cache.swa_token_ids\n"
+        source = replace(source, key, '''        if q_flat.shape[0] <= 16:
+            from cp8_r8_padding import masked_indices as _cp8_mask
+            combined_indices = _cp8_mask(cache, combined_indices)
+''' + key)
     if CONFIG.get('a4'):
         header, key, body = source.partition('    def _forward_low_ratio_sources_cp(\n')
         body, end, rest = body.partition('    def _low_ratio_hcu_query_lens(')

@@ -27,6 +27,21 @@ int r8_chunk(const detail::bf16_t *q, const uint8_t *k, const int *sf, const flo
 #else
     constexpr bool tail=false;
 #endif
+#ifdef R8_PREFIX_CTA
+    // Only paired with spread + restore. The restore kernel must reject
+    // all rows where ks != 0 or ke < span before any page is published.
+    if (first!=4096 || n<61440 || n>262144) return -1;
+    int span=((n-16384)/4096)*4096;
+    if (lo<span) {
+        int stop=std::min(hi,span);
+        bf16_fp4_persistent128_q16_kernel<tail,false,true>
+            <<<((stop-lo)/128)*splits,256,0,stream>>>(q,k,sf,w,ks,ke,values,m,stop,32,n,
+                                                       splits,contiguous!=0,0,params);
+        int rc=hipGetLastError();
+        if (rc || hi==stop) return rc;
+        params.prefix=lo=stop;
+    }
+#endif
     bf16_fp4_persistent128_q16_kernel<tail,tail>
         <<<((hi-lo+127)/128)*splits,256,0,stream>>>(q,k,sf,w,ks,ke,values,m,hi,32,n,
                                                      splits,contiguous!=0,0,params);
