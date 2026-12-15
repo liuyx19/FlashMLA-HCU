@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 22 时 48 分。F 代码 0200990。已完成正式 warm 1433203 和 clean 1432876 的复算。1432880 为原始基线逐轮清缓存组，作业名带 E，但与 clean 同样在开跑时动态加载 F。等待完成后核对配置及所有哈希。
+2026-12-15 23 时 04 分。F 代码 0200990。已完成正式 warm 1433203 和 clean 1432876 的复算。1432880 为原始基线逐轮清缓存组，作业名带 E，但与 clean 同样在开跑时动态加载 F。等待完成后核对配置及所有哈希。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 已归档各项独立诊断。用 ablate.py 收取 1433871 lt、1433908 ltgraph（均为 clean）及 1433994 postpone（warm）。交付前按报告三组交叉核对、导出迭代、重采样、更新总表与恢复状态。
+3. 用 ablate.py 收取 1433871 lt、1433908 ltgraph（均为 clean）及 1433994 postpone（warm）。1434040 和 1434054 分别为设备轨迹和计数。交付前按报告三组交叉核对、导出迭代、重采样、更新总表与恢复状态。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -430,3 +430,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 根据 1429399 的输出核对五字段总字节数。T=4096 每卡 18907136 字节，其中 Full 改写的物理和逻辑索引为 16777216 字节。复制消除仅为接口方案，未计入收益。
 
 - 1433965 是 1432880 的第 0 片，8 例 SWA 数据已收齐。stability.py 增加按实际先后顺序分组的统计。正式 warm 和 clean 共 1152 对，分别以逐卡 JSON 和逐轮表复算 200 次重采样，cmp 逐字节一致。保留缓存先跑 R7 的 264 对降 11.54%，先跑候选的 312 对降 11.72%。
+
+- 1434040 使用与 F 等价的显式开关，TEST=diagnostic8、TRACE=device、ALIGN=1，首例 5 次预热，其他 3 次，单独采集 32768 L0、524288 L2、32768 L3、524288 L24 的八卡时间线。1434054 使用 bench.sbatch counters F，指定先前通过双复制校准的 a02r1n12。4096×65536 校验集合、4096 列采样、16384 列切分，pmc.py JOB CSV --split 收取。旧的 1431932 用修改后的脚本复算文件不变。

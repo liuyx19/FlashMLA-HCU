@@ -34,20 +34,28 @@ def collect(version):
     select=function("build/libr7_select.so","r7_track",5,2)
     m19=function("../replay-bundle/repo/runtime/overlay-p/m19_topk_1024_4096.so","m8_launch",5,2)
     ref=None
-    for lib in ("r7_rotcompact",{"A":"r8_refine_w","B":"r8_guard_w","C":"r8_live64"}[version]):
-        sampled=lib=="r8_live64"
+    trial={"A":"r8_refine_w","B":"r8_guard_w","C":"r8_live64","F":"r8_part56"}[version]
+    for lib in ("r7_rotcompact",trial):
+        split=lib=="r8_part56"
+        sampled=split or lib=="r8_live64"
         if lib=="r8_guard_w":
             select=function("build/libr8_bins4.so","r7_track",5,2)
         checked=lib=="r8_guard_w" or sampled
-        fn=function("build/lib"+lib+".so","r8_checked" if checked else "r7_compact",13 if checked else 12,6)
+        entry="r8_chunk" if split else "r8_checked" if checked else "r7_compact"
+        fn=function("build/lib"+lib+".so",entry,13 if checked else 12,8 if split else 6)
         def pack(qp,kp,sp,wp,*args):
             wt=w.view(-1,32,32).transpose(1,2).contiguous() if lib.startswith("r8") else w
+            if split:
+                ptrs=(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args[:-1])
+                rc=fn(*ptrs,4096,16384,args[-1])
+                return rc or fn(*ptrs,16384,n,args[-1])
             if checked:
                 return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
             return fn(qp,kp,sp,wt.data_ptr(),*args)
         if sampled:
-            shuffle=function("build/libr8_spread.so","r8_spread",4,2)
-            restore=function("build/libr8_spread.so","r8_restore",4,2)
+            layout="build/libr8_spread_twin.so" if split else "build/libr8_spread.so"
+            shuffle=function(layout,"r8_spread",4,2)
+            restore=function(layout,"r8_restore",4,2)
             select=function("build/libr8_resample.so","r7_track",5,2)
             step=(n-16384)//4096
             keys,scale=torch.empty_like(k),torch.empty_like(sf)
@@ -57,7 +65,8 @@ def collect(version):
                 invoke(fn,[v,i,c,out,flags],[m,cap])
                 invoke(restore,[out,ks,ke,flags],[m,step])
                 return out,flags
-            out,flags=cp8_compact.select(q,keys,scale,w,ks,ke,original,pack,16,0,4096,n//8,
+            capacity=max(4096,n//32) if split else n//8
+            out,flags=cp8_compact.select(q,keys,scale,w,ks,ke,original,pack,16,0,4096,capacity,
                                           selector=select,repair=m19,defer=issue)
             status,count=flags[:2].tolist()
             if status==8 and 0<count<=32:
@@ -91,5 +100,5 @@ def collect(version):
 
 if __name__=="__main__":
     version=sys.argv[-1] if len(sys.argv)>1 else "A"
-    assert version in ("A","B","C")
+    assert version in ("A","B","C","F")
     collect(version) if sys.argv[1:2]==["collect"] else launch(version)
