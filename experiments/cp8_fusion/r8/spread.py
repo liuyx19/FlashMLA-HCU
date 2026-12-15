@@ -8,6 +8,10 @@ from test_compact import inputs,original,measure
 spread=function("build/libr8_spread.so","r8_spread",4,2)
 restore=function("build/libr8_spread.so","r8_restore",4,2)
 select=function("build/libr8_resample.so","r7_track",5,2)
+replay="replay" in sys.argv
+if replay:
+    select=function("build/libr8_mark.so","r7_track",5,2)
+    scatter=function("build/libr8_replay_tie.so","r8_tie",5,4)
 
 
 def check(m,n,kind):
@@ -53,7 +57,16 @@ def check(m,n,kind):
             o,st,c,v,ix=cp8_compact.select(q,k2,s2,w,ks,ke,original,pack,split,0,4096,cap,
                                           selector=select,repair=m19,defer=issue)
             code,repaired=st[:2].tolist()
-            if code==8 and 0<repaired<=32:
+            if replay and code==8 and 0<repaired<=32:
+                rows=st[2:2+repaired]
+                masked=torch.full((repaired,n),-torch.inf,device=q.device)
+                invoke(scatter,[v,ix,c,rows,masked],[repaired,cap,n,stride])
+                tmp=torch.empty((repaired,512),device=q.device,dtype=torch.int32)
+                invoke(m19,[masked,ke.index_select(0,rows),ks.index_select(0,rows),tmp,None],
+                       [repaired,n])
+                o.index_copy_(0,rows.long(),tmp)
+                code=0
+            elif code in (8,264) and 0<repaired<=32:
                 cp8_compact.repair_rows((q,k,sf,w,ks,ke),st[2:2+repaired],o,original,m19)
                 code=0
             if audit:

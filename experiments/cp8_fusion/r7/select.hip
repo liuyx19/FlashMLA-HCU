@@ -24,7 +24,11 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
 #ifdef R8_RESAMPLE
     if (len<512 && track) {
         if (!t) {
+#ifdef R8_MARK_SHORT
+            atomicOr(status,8|256);
+#else
             atomicOr(status,8);
+#endif
             int at=atomicAdd(status+1,1);
             status[2+at]=r;
         }

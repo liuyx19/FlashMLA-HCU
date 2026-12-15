@@ -1,0 +1,36 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -100,0 +101,5 @@
++    tied=spread and r8.options.get("CP8_R8_TIE")=="1"
++    cached=[]
++    if tied:
++        selector=r8.library("mark","r7_track",5,2)
++        scatter=r8.library("replay_tie","r8_tie",5,4)
+@@ -121,0 +127,2 @@
++        if tied:
++            cached.extend((v,ids,used))
+@@ -179 +186,2 @@
+-    if any(code and not (code==8 and 0<count<=32) for code,count in info):
++    if any(code and not ((code==8 or (tied and code==264)) and 0<count<=32)
++           for code,count in info):
+@@ -187 +195,19 @@
+-            if unbanded:
++            if tied and code==8:
++                # Every score at or above the exact boundary was retained.
++                low,high=[x.index_select(0,subset) for x in inputs[4:]]
++                dense=torch.full((count,width),-torch.inf,device=q.device,dtype=torch.float32)
++                rc=scatter(*[v.data_ptr() for v in cached],subset.data_ptr(),dense.data_ptr(),
++                           count,cap,width,step_k,stream.cuda_stream)
++                if rc:
++                    raise RuntimeError(("R8 replay tie",rc))
++                fixed=torch.empty((count,512),device=q.device,dtype=torch.int32)
++                if unbanded:
++                    native(dense,high,out_offsets=low,out_indices=fixed)
++                else:
++                    rc=m19(dense.data_ptr(),high.data_ptr(),low.data_ptr(),fixed.data_ptr(),
++                           None,count,width,stream.cuda_stream)
++                    if rc:
++                        raise RuntimeError(("R8 M19 tie",rc))
++                out.index_copy_(0,subset.long(),fixed)
++                r8.hits.append("replayed_ties")
++            elif unbanded:

@@ -200,3 +200,8 @@
 - 89a1fdb 后将 trial、next、proof、over 内八卡验证的变更引入源码，核对与隔离目录的差异为空。保留历史 patch。加严稀疏 MQA 的页长、设备、步长、输出检查，合并写回移入 emit.inc，通过 live 系列直接编译。
 - [1431137](cp8-r8-live.csv) 合并写回 23 点验证包含并列、无效分数、短缺、非整块和恢复列号。4096×262144 排名 32 为 30.297 ms。见 [正式内核 ISA](cp8-r8-isa-live.csv)，完整和尾块分别 177/179 VGPR、16 KiB LDS、无溢出。
 - 1431165 主目录，B 加 LT=3072 STABLE=1 EMIT=live SAMPLE=fine SPREAD=1 SWA=early EDGES=1，七例分解诊断。1431046、1431073 仍读 build/r8over。
+
+### 并列边界重建
+
+- [1431219](cp8-r8-ties.csv) 人工控制第 512 名处有 2、7、32、480 个并列，5 种列宽分别保留前 1024、2048、3072 项，此下的分值改成负无穷。60 组 3840 行重复集合、截断后集合、入选分值差异均为零。M19 二进制缺源码，不推导任意输入均同序。
+- [1431251](cp8-r8-replay.csv) spread live replay，23 组，含候选少于 512、全零、无效区间和非整形状。build.sh mark replay_tie。1431279 在 400e64b 加 tie.patch，隔离配置 CP8_R8_STAGE=r8tie，B 加 LT=3072 STABLE=1 EMIT=live SAMPLE=mild SPREAD=1 SWA=early TIE=1 五例长 Full。仅完整覆盖边界的并列行按原始列号重建，候选不足按原版重算，溢出仍拒绝。

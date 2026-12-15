@@ -13,6 +13,7 @@ case "$1" in
     swa) flag=CP8_R8_SWA ;;
     lt) flag=CP8_R8_LT ;;
     emit) flag=CP8_R8_EMIT ;;
+    tie) flag=CP8_R8_TIE ;;
     *) exit 2 ;;
 esac
 test -n "${!flag}"

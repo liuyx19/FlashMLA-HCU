@@ -23,7 +23,7 @@ hostname
 git rev-parse HEAD
 test -n "$CP8_CASES"
 export CP8_R8_STAGE="${CP8_R8_STAGE:-r8trial}"
-[[ "$CP8_R8_STAGE" =~ ^r8(trial|next|proof|over)$ ]]
+[[ "$CP8_R8_STAGE" =~ ^r8[a-z]+$ ]]
 sha256sum "build/$CP8_R8_STAGE/s4b-attention-8rank/python/"*.py
 python -c 'import runpy,sys
 from pathlib import Path
