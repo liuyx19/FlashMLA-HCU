@@ -18,7 +18,7 @@ def screen(weights, tail, original):
     kind = r8.options.get("CP8_R8_SCORE")
     if not kind:
         return original
-    if kind not in ("raw_w",):
+    if kind not in ("raw_w","pack_w"):
         raise ValueError(kind)
     api = r8.library(kind+("_tails" if tail else ""),"r7_compact",12,6)
     def packed(q,k,sf,w,*rest):
@@ -33,7 +33,8 @@ def screen(weights, tail, original):
 
 def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, post,
             offset, step, counts):
-    if not r8.active or width not in (130000,131072,262144):
+    medium = r8.options.get("CP8_R8_MEDIUM") and width in (32768,65536)
+    if not r8.active or (not medium and width not in (130000,131072,262144)):
         return False
     from r14_attention_m19_live import launcher, spans
     k,sf = kv
@@ -47,7 +48,7 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
             or torch.cuda.is_current_stream_capturing()):
         return False
     bands = list(spans(q,width,offset,step,counts,None))
-    if not 2 <= len(bands) <= 4:
+    if not (1 if medium else 2) <= len(bands) <= 4:
         return False
     tail = width==130000
     if any(not (b-a in (1908,1920) if tail else (b-a,width,width) in cp8_r5.plans)
@@ -82,8 +83,10 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
         inputs = q[sl],k,sf,weights[sl],ks[sl],ke[sl]
         filt = screen(inputs[3],tail,compact)
+        first = 8192 if width==32768 else 16384
+        cap = width//4 if width==32768 else width//8
         out,status,event = cp8_compact.select(*inputs,base.prefix_score,filt,split,order,
-                              16384,width//8,selector=selector,lengths=lengths[sl],repair=m19,
+                              first,cap,selector=selector,lengths=lengths[sl],repair=m19,
                               defer=issue)
         queue.append((sl,inputs,out,status,event))
     if other!=stream:
@@ -103,10 +106,24 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         if cp8_fusion.audit:
             ref = torch.empty_like(dst)
             raw_ref = torch.empty_like(logical) if logical is not None else None
-            ok = base.publish(inputs[0],kv,inputs[3],inputs[4],inputs[5],lengths[sl],width,
-                              slots,ref,raw_ref,native,post)
+            if medium:
+                from r14_attention_m13_live import select
+                m=len(out)
+                dense=torch.empty((m,width),device=q.device,dtype=torch.float32)
+                split,order=cp8_r5.plans[(m,width,width)]
+                rc=base.prefix_score(*[x.data_ptr() for x in (*inputs,dense)],
+                                     m,width,width,split,order,stream.cuda_stream)
+                if rc:
+                    raise RuntimeError(("medium score",rc))
+                chosen=torch.empty_like(out)
+                select(native,dense,lengths[sl],inputs[4],chosen,False)
+                post(dense,chosen,inputs[4],slots,ref,raw_ref,False)
+                ok=torch.equal(chosen.sort(1).values,out.sort(1).values)
+            else:
+                ok = base.publish(inputs[0],kv,inputs[3],inputs[4],inputs[5],lengths[sl],width,
+                                  slots,ref,raw_ref,native,post)
             if not ok or not torch.equal(ref,dst) or (raw_ref is not None and
                                                        not torch.equal(logical,raw_ref)):
                 raise ValueError(("R8 band publication",sl))
-        r8.hits.append(mode+"_band")
+        r8.hits.append("medium_band" if medium else mode+"_band")
     return True

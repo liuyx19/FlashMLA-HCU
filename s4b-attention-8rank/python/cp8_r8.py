@@ -29,6 +29,12 @@ def install():
 
 
 def bind(layer):
+    if options.get("CP8_R8_BCAST"):
+        import cp8_r8_comm
+        cp8_r8_comm.install()
+    if options.get("CP8_R8_RMS"):
+        import cp8_r8_rms
+        cp8_r8_rms.install(type(layer))
     if options.get("CP8_R8_INDEX"):
         import cp8_r8_index
         cp8_r8_index.install(layer)

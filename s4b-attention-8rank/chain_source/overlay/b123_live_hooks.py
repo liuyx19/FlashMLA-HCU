@@ -164,6 +164,36 @@ def model_transform(source):
                        '            return q.view(-1,64,512)\n')
     source=top+key+body+next_key+tail
     import os
+    if os.getenv("CP8_R8_QA")=="split":
+        start='    def _forward_prepare(\n'
+        head,sep,part=source.partition(start)
+        section,boundary,tail=part.partition('\n    def ')
+        begin='''        if self.fuse_wqa_wkv:
+            qkv_a, _ = self.wqkv_a(x_linear)
+            q_lora = qkv_a[..., : self.q_lora_rank]
+'''
+        section=replace(section,begin,'''        from cp8_r8_proj import split_input
+        _r8_pair = split_input(self,x_linear,overlap_layer_split_prefetch,forward_batch)
+        if _r8_pair is not None:
+            q_lora, qkv_a = _r8_pair
+        elif self.fuse_wqa_wkv:
+            qkv_a, _ = self.wqkv_a(x_linear)
+            q_lora = qkv_a[..., : self.q_lora_rank]
+''')
+        section=replace(section,'''                if qkv_a is not None:
+                    kv = qkv_a[..., self.q_lora_rank :]
+                else:
+                    kv, _ = self.wkv(x_linear)
+                kv = cp_materialize_global_token_order(
+''','''                if _r8_pair is not None:
+                    kv = qkv_a
+                elif qkv_a is not None:
+                    kv = qkv_a[..., self.q_lora_rank :]
+                else:
+                    kv, _ = self.wkv(x_linear)
+                kv = cp_materialize_global_token_order(
+''')
+        source=head+sep+section+boundary+tail
     if os.getenv("CP8_R8_EARLY"):
         start = '    def _forward_prepare(\n'
         assert source.count(start)==1

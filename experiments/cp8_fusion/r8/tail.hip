@@ -58,7 +58,12 @@ void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
                     y=hip_bfloat16(fmaf(v,cs[0],(c&1 ? other : -other)*cs[1]));
                 }
             }
-            out[r*N+c]=y;
+#ifdef R8_SPLIT
+            if constexpr (K==5120 && N==1792)
+                out[c<1280 ? r*1280+c : (m*1280+r*512+c-1280)]=y;
+            else
+#endif
+                out[r*N+c]=y;
         }
     }
     return;

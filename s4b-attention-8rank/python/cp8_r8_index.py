@@ -19,7 +19,9 @@ def install(layer):
     if not getattr(norm,"_r8_share",False):
         run = cls.forward
         def scoped(self,*args,**kwargs):
-            if not r8.active or self.indexer is None:
+            if (not r8.active or self.indexer is None or
+                    (r8.options["CP8_R8_INDEX"]=="tail" and
+                     len(kwargs["x"] if "x" in kwargs else args[0])>16)):
                 return run(self,*args,**kwargs)
             token=operand.set(None)
             try:
@@ -30,6 +32,7 @@ def install(layer):
         def normalize(self,x):
             y, pair = norm(self,x)
             if (r8.active and self.indexer is not None and isinstance(pair,Int8PerTokenInput)
+                    and (r8.options["CP8_R8_INDEX"]!="tail" or len(y)<=16)
                     and pair.x is y and 1<=len(y)<=4096
                     and not torch.cuda.is_current_stream_capturing()):
                 operand.set((id(self.indexer.wq_b),pair))
@@ -63,7 +66,7 @@ def install(layer):
         mode=r8.options["CP8_R8_INDEX"]
         if mode=="small" and len(x)>16:
             return old(self,x)
-        if len(x)<=16 and mode=="hip" and a.data_ptr()%8==0:
+        if len(x)<=16 and mode in ("hip","tail") and a.data_ptr()%8==0:
             z=x.new_empty((len(x),4096))
             rc=r8.library("joint","r8_index",5,1)(
                 a.data_ptr(),self.weight.data_ptr(),s.data_ptr(),self.weight_scale.data_ptr(),

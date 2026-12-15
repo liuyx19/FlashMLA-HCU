@@ -41,10 +41,42 @@ def eligible(linear,k,n):
             and not torch.cuda.is_current_stream_capturing())
 
 
+def split_input(layer,x,overlap,batch):
+    if (not r8.active or not overlap or not layer.is_dsv41 or not layer.fuse_wqa_wkv
+            or not batch.forward_mode.is_extend_without_speculative()
+            or not batch.forward_mode.is_context_parallel_extend()
+            or not isinstance(x,torch.Tensor) or x.dtype!=torch.bfloat16
+            or not 1<=len(x)<=16 or x.shape!=(len(x),5120)
+            or layer.q_lora_rank!=1280 or not x.is_contiguous() or x.data_ptr()%8
+            or not eligible(layer.wqkv_a,5120,1792)):
+        return None
+    from sglang.kernels.ops.attention.dsv4.unified_kv_kernels.env_gate import is_unified_kv_triton
+    from sglang.srt.models.deepseek_v4 import dsa_use_prefill_cp
+    if is_unified_kv_triton() or not dsa_use_prefill_cp(batch):
+        return None
+    t=len(x)
+    a=cp8_r7.empty("qa8",x.shape,x.device,torch.int8)
+    sx=cp8_r7.empty("qa8_s",(t,1),x.device,torch.float32)
+    out=x.new_empty((t*1792,))
+    op=layer.wqkv_a
+    rc=r8.library("split","r8_input",6,1)(
+        x.data_ptr(),a.data_ptr(),sx.data_ptr(),op.weight.data_ptr(),op.weight_scale.data_ptr(),
+        out.data_ptr(),t,torch.cuda.current_stream().cuda_stream)
+    if rc:
+        raise RuntimeError(("R8 split",rc))
+    q,kv=out[:t*1280].view(t,1280),out[t*1280:].view(t,512)
+    if cp8_fusion.audit:
+        ref,_=op(x)
+        if not torch.equal(torch.cat((q,kv),1).view(torch.int16),ref.view(torch.int16)):
+            raise ValueError("R8 split projected Q and KV")
+    r8.hits.append("qa_split")
+    return q,kv
+
+
 def install(layer):
     qa = r8.options.get("CP8_R8_QA")
     ob = r8.options.get("CP8_R8_OB")
-    if qa and getattr(layer,"wqkv_a",None) is not None:
+    if qa and qa!="split" and getattr(layer,"wqkv_a",None) is not None:
         hook_qa(type(layer.wqkv_a),qa)
     if ob:
         hook_ob(type(layer),ob)

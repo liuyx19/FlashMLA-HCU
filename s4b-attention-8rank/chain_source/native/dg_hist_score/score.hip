@@ -429,8 +429,11 @@ struct Compact {
 };
 #endif
 
+#ifndef R8_WAVES
+#define R8_WAVES 1
+#endif
 template <bool MTail, bool NTail>
-__global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q16_kernel(
+__global__ __launch_bounds__(Tile32x128::N * 2, R8_WAVES) void bf16_fp4_persistent128_q16_kernel(
     const bf16_t* __restrict__ q, const uint8_t* __restrict__ k_payload,
     const int32_t* __restrict__ k_scale, const float* __restrict__ weights,
     const int32_t* __restrict__ ks, const int32_t* __restrict__ ke,
@@ -784,12 +787,25 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
 #endif
 #ifdef R7_COMPACT
                 const float bound = compact.limit[row];
+#ifdef R8_STATUS
+                unsigned invalid=0;
+#endif
+#ifdef R8_PACK
+                unsigned mask=0;
+#endif
                 #pragma unroll
                 for (int j=0; j<4; ++j) {
                     const int col = abs_col+j*col_step;
                     if (col>=start && col<end && col<num_k_tokens) {
                         float value = scores[j];
+#ifdef R8_STATUS
+                        invalid |= !isfinite(value);
+#else
                         if (!isfinite(value)) atomicOr(compact.invalid, 1);
+#endif
+#ifdef R8_PACK
+                        mask |= unsigned(value>=bound)<<j;
+#else
                         if (value >= bound) {
                             int i = atomicAdd(compact.counts+row, 1);
                             if (i<compact.capacity) {
@@ -800,8 +816,30 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
                                 atomicOr(compact.invalid, 2);
                             }
                         }
+#endif
                     }
                 }
+#ifdef R8_STATUS
+                if (invalid) atomicOr(compact.invalid,1);
+#endif
+#ifdef R8_PACK
+                if (mask) {
+                    int count=__builtin_popcount(mask);
+                    int i=atomicAdd(compact.counts+row,count);
+                    if (i+count>compact.capacity) {
+                        atomicOr(compact.invalid,2);
+                    } else {
+                        #pragma unroll
+                        for (int j=0;j<4;++j) {
+                            if (mask&(1u<<j)) {
+                                int index=row*compact.capacity+i++;
+                                out[index]=scores[j];
+                                compact.ids[index]=abs_col+j*col_step;
+                            }
+                        }
+                    }
+                }
+#endif
 #else
                 if (abs_col >= start && abs_col + 3 < end && local_col + 3 < out_width &&
                     (local_col & 3) == 0) {

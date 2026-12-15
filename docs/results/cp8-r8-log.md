@@ -49,3 +49,9 @@
 - [1429176](cp8-r8-tailproj.csv) 小行投影组合降 4.45%，L24 降 3.05%，全组 48/49 轮更快。L24 4096 中位数仍变慢，保留原始数。1429325 使用 joint 输入和输出联合 HIP 发射。[图数据](cp8-r8-graph.csv) 仅为合成。
 - [1429291](cp8-r8-index-first.csv) Indexer 未命中，后端传前缀切片。1429327 用作用域内 ContextVar 按视图地址和行数绑定，首轮再对照量化值、scale 和投影。
 - 1429337 逐 wave 预取版 FP32 分值错误，未采用。1429346 改用普通权重载入。未通过之前禁止在八卡启用。
+
+### 第二阶段配对和压缩策略
+
+- [1429325](cp8-r8-joint.csv) 小行 CP8_R8_QA=joint、Q=hip、OB=joint。七例 39.983 → 36.967 ms，降 7.54%，四个 L24 降 5.65%。[1429327](cp8-r8-index.csv) INDEX=hip，四个 L24 降 1.46%，三个大行 L2 慢 0.34%，后续 INDEX=tail 限 T≤16。
+- [1429346](cp8-r8-wave.csv) 三种尺寸逐位通过，最长 8.932 → 12.639 ms，Q 跨 wave 重复加载增加。1429354 的 64 VGPR 配置出现非有限值。去除后 [1429359](cp8-r8-mask.csv) 共 15 组通过，84 VGPR 配置因严重溢出慢至 150 ms。[ISA](cp8-r8-isa-waves.csv) 480 和 568 字节私有段。pack_w 模式下每 lane 四个候选合并原子计数，最长由 8.932 → 8.718 ms，175 VGPR。
+- 筛选中的 job 1429363 BANDS_MODE=batch SCORE=raw_w MEDIUM=1，1429366 BANDS_MODE=batch SCORE=pack_w，1429381 QA=split Q=hip OB=joint，1429387 QA=joint Q=hip OB=joint INDEX=tail RMS=1，1429390 BCAST=1。各变量加前缀 CP8_R8_。八卡均用 experiments/cp8_fusion/r8/run.sh，单卡用同目录 bench.sbatch screen raw_w pack_w。
