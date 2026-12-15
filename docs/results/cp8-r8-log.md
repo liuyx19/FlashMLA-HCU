@@ -224,3 +224,10 @@
 - [1431279](cp8-r8-tiereal.csv) mild 配合并列重建，154.919 → 138.352 ms 降 10.69%，未表现出值得引入额外并列语义风险的增益。沿用原列序完整重算。
 - [1431328](cp8-r8-late.csv) 延后压缩 KV 启动，154.949 → 135.343 ms 降 12.65%。[1431497](cp8-r8-read-real.csv) FP4 双布局 152.858 → 136.045 ms 降 11.00%。两组长 Full 均全部命中，35/35 轮胜。
 - c88c817 加 route.patch 在 build/r8route，1431566，C 加 ROUTE=1。c88c817 加 joint.patch 在 build/r8joint，1431605，C 加 READ=1 META=1 DELAY=both。1431615 同节点消融，C 加 READ=1 META=1，DELAY=extra 对关闭，on off 顺序。变量均加 CP8_R8_ 前缀。
+
+### 布局试验实测与组合
+
+- [1431508](cp8-r8-meta-real.csv) 9 例 181.389 → 160.004 ms，五例长 Full 154.891 → 136.483 ms 降 11.88%，仅长 Full 实际进入 compact_meta。其余 4 例确认回退接口，L24 含补齐逐位相同。
+- [1431566](cp8-r8-route-real.csv) 6 例小行 Reindexer 34.677 → 25.944 ms 降 25.18%，索引复核及 391 有效、49 补齐逐位相同；该组合未显著胜过既有小行实现。
+- [1431605](cp8-r8-both.csv) 同时晚提交 SWA 和 A6，加 META、READ。155.324 → 136.203 ms 降 12.31%，最长为 50.293 → 44.333 ms，未超过单独晚提交 A6。1431661 在 joint.patch 基础上追加 page.patch，build/r8page，C 加 META=1 READ=1 MAP=1，直接输出广播所需的两种物理页号类型。
+- 仍待 1431404 正式 C 和 1431615 隔离延后 A6 消融。所有组合均在主库和原 R7 权重加载流程下测试，隔离结果仅作筛选。

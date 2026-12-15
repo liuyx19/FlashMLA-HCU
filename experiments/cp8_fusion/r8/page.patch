@@ -1,0 +1,42 @@
+--- a/s4b-attention-8rank/python/cp8_r8_metadata.py
++++ b/s4b-attention-8rank/python/cp8_r8_metadata.py
+@@ -10 +10,2 @@
+-def expand_pages(table, real, first, offsets, out, total, rows, ts, cs, page:tl.constexpr):
++def expand_pages(table, real, first, offsets, out, total, rows, ts, cs, page:tl.constexpr,
++                 selected=None,physical=None):
+@@ -16,0 +18,5 @@
++    if selected is not None:
++        slot=tl.maximum(pid,0)
++        keep=(idx<total)&(idx%page==0)
++        tl.store(selected+idx//page,slot.to(tl.int32),keep)
++        tl.store(physical+idx//page,slot,keep)
+@@ -43,0 +50,5 @@
++        pages=triton.cdiv(total,c_page_size)
++        p32=p64=None
++        if r8.options.get("CP8_R8_MAP")=="1":
++            p32=buffer.new_empty(pages)
++            p64=torch.empty(pages,device=page_table.device,dtype=torch.int64)
+@@ -45 +56 @@
+-                          buffer,total,self.num_qo_tokens,*page_table.stride(),c_page_size,num_warps=4)
++                          buffer,total,self.num_qo_tokens,*page_table.stride(),c_page_size,p32,p64,num_warps=4)
+@@ -46,0 +58,5 @@
++        if p32 is not None:
++            if cp8_fusion.audit:
++                want=result.flat_token_ids[::c_page_size]//c_page_size
++                assert torch.equal(want,p32) and torch.equal(want.long(),p64)
++            result.flat_token_ids._r8_pages=(p32,p64,c_page_size)
+--- a/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
++++ b/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
+@@ -101,3 +101,9 @@
+-    physical=((torch.cat(chunks) if packed else chunks[0])//page).long().contiguous()
+-    selected = torch.full((start + pages,), -1, device=physical.device, dtype=torch.int32)
+-    selected[start:].copy_(physical)
++    mapped=getattr(read_indices,"_r8_pages",None)
++    if mapped is not None and not packed and not start and mapped[2]==page and len(mapped[0])==pages:
++        import cp8_r8
++        selected,physical=mapped[:2]
++        cp8_r8.hits.append("direct_page")
++    else:
++        physical=((torch.cat(chunks) if packed else chunks[0])//page).long().contiguous()
++        selected = torch.full((start + pages,), -1, device=physical.device, dtype=torch.int32)
++        selected[start:].copy_(physical)
