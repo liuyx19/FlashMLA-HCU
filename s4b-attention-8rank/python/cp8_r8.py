@@ -33,6 +33,9 @@ def install():
         import cp8_r7
         import cp8_r8_bands
         cp8_r7.batch_publish = cp8_r8_bands.publish
+        if options.get("CP8_R8_BANDS"):
+            import cp8_r3
+            cp8_r3.wrap(cp8_r7,"batch_publish","r8_bands")
 
 
 def fast(stage):

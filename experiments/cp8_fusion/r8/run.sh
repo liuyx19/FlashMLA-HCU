@@ -20,8 +20,9 @@ case "${CP8_R8_TEST:-warm}" in
     warm) export CP8_PAIR=r7,r8 CP8_R7_KEEP_CACHE=1 ;;
     clean) export CP8_PAIR=r7,r8 ;;
     baseline) export CP8_PAIR=baseline,r8 ;;
-    diagnostic)
+    diagnostic|diagnostic8)
         export CP8_VARIANT=r7 CP8_R7_KEEP_CACHE=1
+        if [[ "$CP8_R8_TEST" == diagnostic8 ]]; then export CP8_VARIANT=r8; fi
         case "${CP8_R8_TRACE:-stages}" in
             stages) export CP8_PROFILE=1 ;;
             cpu) export CP8_R7_CPU=1 ;;

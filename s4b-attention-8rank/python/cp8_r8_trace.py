@@ -13,8 +13,16 @@ def bands():
         stream = torch.cuda.current_stream().cuda_stream
         times[0].record()
         result = old(*args, marks=times[1:4], **kwargs)
+        if kwargs.get("defer") is not None:
+            # The paired path returns after enqueuing selection. Trace either
+            # a single-stream selector or explicitly join its completion event.
+            if result[2] is not None:
+                torch.cuda.current_stream().wait_event(result[2])
+            times[3].record()
         times[4].record()
-        for name, a, b in zip(("prefix","filter","select","status_repair"),times,times[1:]):
+        labels=("prefix","filter","select") if kwargs.get("defer") is not None else (
+                "prefix","filter","select","status_repair")
+        for name, a, b in zip(labels,times,times[1:]):
             cp8_r3.events.append((name,a,b,stream))
         return result
 

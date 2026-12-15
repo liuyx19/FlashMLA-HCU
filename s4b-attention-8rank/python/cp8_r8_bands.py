@@ -79,13 +79,17 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
     m19 = launcher(1024,8192 if width==262144 else 4096)
     compact = base.library("tails" if tail else "rotcompact","r7_compact",12,6)
     selector = base.library("select","r7_track",5,2)
+    bins=r8.options.get("CP8_R8_BINS")=="4"
+    if bins:
+        selector=r8.library("bins4","r7_track",5,2)
+        r8.hits.append("select_bins4")
     mapped=(r8.options.get("CP8_R8_FINISH")=="1" and len(bands)==1 and stream==other
             and slots.dtype in (torch.int32,torch.int64) and slots.device==q.device
             and slots.is_contiguous() and all(v.dtype==torch.int32 and v.shape==(offset,512)
             and v.device==q.device and v.stride(1)==1 and 512<=v.stride(0)<2**31//offset
             for v in (raw,pages) if v is not None))
     if mapped:
-        finish=r8.library("finish","r8_finish",8,5)
+        finish=r8.library("finish4" if bins else "finish","r8_finish",8,5)
         base.library("publish","r7_publish",4,4)
 
     def issue(fn, v, ids, used, out, status, cap):
