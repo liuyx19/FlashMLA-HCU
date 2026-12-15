@@ -26,6 +26,8 @@ def check(m,n,split,order,variants):
                 wt = w.view(-1,32,32).transpose(1,2).contiguous() if name.endswith("_w") else w
                 if name.startswith("pair2"):
                     wt=w.view(-1,2,16,32).permute(0,3,2,1).contiguous()
+                if name=="wcomb_w":
+                    wt=w.view(-1,32,16,2).transpose(1,2).contiguous()
                 qt = (q.view(-1,2,16,32,4,4,8).permute(0,3,4,1,5,2,6).contiguous()
                       if name=="wave_w" else q)
                 return fn(qt.data_ptr(),kp,sp,wt.data_ptr(),*args)

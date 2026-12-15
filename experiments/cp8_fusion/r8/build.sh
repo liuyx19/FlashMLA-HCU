@@ -19,6 +19,7 @@ for item in "$@"; do
         safejoint) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1) ;;
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
         front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
+        ceil) src="$dir/ceil.hip"; flags=() ;;
         fp8) src="$dir/fp8.hip"; flags=() ;;
         exact) src="$dir/exact.hip"; flags=() ;;
         intrinsic) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1) ;;
@@ -61,6 +62,11 @@ for item in "$@"; do
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
             flags+=("-DR8_STAGE=${item:5:1}")
             [[ "$item" == stage2f_w ]] && flags+=(-DR8_FENCE=1) ;;
+        wlds_w|wlfast_w|wcomb_w)
+            python3 "$dir/weight_build.py" "$src" "$item"
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
+            flags+=("-I$(dirname "$src")")
+            src="build/$item.hip" ;;
         refine_w|refine_w_tails|guard_w|guard_w_tails)
             flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
             [[ "$item" == guard_* ]] && flags+=(-DR8_GUARD=1)
