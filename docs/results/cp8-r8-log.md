@@ -6,11 +6,11 @@
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 收集 1434150 lt warm、1434265 ltgraph warm 和 1434311 postpone 组合，按消融判断是否继续更新 F。
+3. 继续收取 1434265 ltgraph warm、1434311 postpone 组合及 1434373 三路比较，均为独立副本，F 三组正式统计已保存。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126,1434150,1434265,1434311 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126,1434150,1434265,1434311,1434373 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -452,3 +452,8 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1433908](cp8-r8-ab-ltgraph-clean.csv) 清缓存同节点开关图路径，基准 157.401 → 157.652 ms，候选 145.654 → 139.192 ms，校正后净省 6.713 ms，9 例方向一致。各例 56 次 lt_graph 和 lt_qb。1434265 在相同副本用 11 例、保留缓存做 off on 比较。
 - [1433994](cp8-r8-ab-postpone.csv) 五例延期发布的 F 关 → 开为 134.039 → 133.053 ms，R7 同步从 155.427 降至 155.136 ms。校正后节省 0.696 ms，130000 增加 0.180 ms。每例 56 次 postpone、postpone_remap、postpone_consume 一一对应，无回退。
 - 1434311 以 F 的隔离副本 build/r8bridge 加 [bridge.patch](../../experiments/cp8_fusion/r8/bridge.patch)，使用 libr8_handoff.so，仍以 POSTPONE=1 控制。ablate.sbatch postpone off on，保留缓存，五个长 Full，预热 20/5、计时 9。单带不变，合并带在主机等待前准备参数和最多 8 行的备用缓冲。
+
+### 同轮比较三条 WqB 路径
+
+- [1434150](cp8-r8-ab-lt-warm.csv) 的两组 R7 控制值从 201.294 变为 199.275 ms，11 例 F 关闭到开启 LT 从 173.860 变为 173.907 ms。开关组差 0.047 ms，远小于两控制组的差，不能仅按跨组相减决定分发。
+- 1434373 在独立副本 build/r8direct 应用 [direct.patch](../../experiments/cp8_fusion/r8/direct.patch)，CP8_R8_DIRECT=qb、LTGRAPH=1 和 F 其余选项。trial.sbatch 的 11 例与 1434150 相同，10/3 次预热，9 次计时，每轮轮换 r8_lt、r8_triton、r8_graph 的起始位置。分配器保留缓存。三侧均执行 R8，仅比较 WqB。记录实际标签与位置。用 [direct.py](../../experiments/cp8_fusion/r8/direct.py) 汇总。

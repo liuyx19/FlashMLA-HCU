@@ -1,0 +1,62 @@
+--- a/s4b-attention-8rank/python/cp8_r8_lt.py
++++ b/s4b-attention-8rank/python/cp8_r8_lt.py
+@@ -8,0 +9,30 @@
++records={}
++
++
++def captured(src,ops):
++    stream=torch.cuda.current_stream(src[0].device)
++    if stream==torch.cuda.default_stream(src[0].device):
++        return None
++    key=(stream.device,stream.cuda_stream,tuple(tuple(x.shape) for x in src))
++    plan=records.get(key)
++    if plan is None:
++        # Prime the vendor runtime outside capture. Capture only the fixed-shape
++        # LT call, never a real input address or a pointer to the rotary table.
++        a,b,sa,sb=src
++        ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)
++        stage=[torch.empty_like(x) for x in src]
++        graph=torch.cuda.CUDAGraph()
++        graph.capture_begin(capture_error_mode="thread_local")
++        try:
++            fixed=ops.blaslt_scaled_mm(stage[0],stage[1],scale_a=stage[2],scale_b=stage[3],
++                                       out_dtype=torch.bfloat16,bias=None)
++        finally:
++            graph.capture_end()
++        records[key]=plan=(graph,stage,fixed)
++    graph,stage,fixed=plan
++    torch._foreach_copy_(stage,src)
++    graph.replay()
++    r8.hits.append("lt_graph")
++    return fixed
++
++
+@@ -20 +50,3 @@
+-        out=ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)
++        out=captured([a,b,sa,sb],ops) if r8.options.get("CP8_R8_LTGRAPH")=="1" else None
++        if out is None:
++            out=ops.blaslt_scaled_mm(a,b,scale_a=sa,scale_b=sb,out_dtype=torch.bfloat16,bias=None)
+--- a/s4b-attention-8rank/python/replay_suite_v7.py
++++ b/s4b-attention-8rank/python/replay_suite_v7.py
+@@ -190,0 +191,2 @@
++ assert r8_run and os.environ["CP8_R8_DIRECT"]=="qb" and args.repeats%3==0
++ variants=["r8_lt","r8_triton","r8_graph"]
+@@ -203 +205,4 @@
+-   label=variants[(slot+i)%len(variants)]
++   route=variants[(slot+i)%len(variants)]
++   label="r8"
++   cp8_r8.options["CP8_R8_LT"]=None if route=="r8_triton" else "3072"
++   cp8_r8.options["CP8_R8_LTGRAPH"]="1" if route=="r8_graph" else "0"
+@@ -227 +232 @@
+-   records=paired[label]
++   records=paired[route]
+@@ -303 +308 @@
+-   records[-1].update(variant=label,hits=fusion.hits,q_hits=cp8_query.hits)
++   records[-1].update(variant=route,hits=fusion.hits,q_hits=cp8_query.hits)
+@@ -356,0 +362,3 @@
++  if r8_run and os.getenv("CP8_R8_LTGRAPH")=="1":
++   import cp8_r8_lt
++   cp8_r8_lt.records.clear()
+@@ -362,0 +371,2 @@
++  cp8_r8.options["CP8_R8_LT"]="per_route"
++  cp8_r8.options["CP8_R8_LTGRAPH"]="per_route"
