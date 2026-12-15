@@ -34,4 +34,4 @@ import launch_replay
 assert Path(launch_replay.__file__).parent==suite
 sys.path.insert(0,str(Path("../../../experiments/flashmla8rank_baseline").resolve(strict=True)))
 runpy.run_path("../../../experiments/flashmla8rank_baseline/launch_native.py", run_name="__main__")' \
-    ../replay-bundle/repo --suite --warmup "${WARM:-3}" --repeats "${REPS:-7}" --output "fusion-$SLURM_JOB_ID"
+    ../replay-bundle/repo --suite --warmup "${WARM:-3}" --repeats "${REPS:-7}" --output "fusion-$SLURM_JOB_ID${trial_label:-}"

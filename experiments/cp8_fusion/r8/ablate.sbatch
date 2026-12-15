@@ -1,0 +1,29 @@
+#!/bin/bash
+#SBATCH -J cp8r8ablation
+#SBATCH -p hx1hdnormal01
+#SBATCH --gres=dcu:8
+#SBATCH --exclusive
+#SBATCH --cpus-per-task=32
+#SBATCH --mem=180000M
+#SBATCH --time=00:40:00
+#SBATCH --output=build/cp8-%j.log
+# Both treatments use alternating R7 controls with the same allocator policy.
+set -eo pipefail
+case "$1" in
+    swa) flag=CP8_R8_SWA ;;
+    lt) flag=CP8_R8_LT ;;
+    emit) flag=CP8_R8_EMIT ;;
+    *) exit 2 ;;
+esac
+test -n "${!flag}"
+for arm in "${2:-off}" "${3:-on}"; do
+    (
+        case "$arm" in
+            off) unset "$flag" ;;
+            on) ;;
+            *) exit 2 ;;
+        esac
+        trial_label="-$arm"
+        source experiments/cp8_fusion/r8/trial.sbatch
+    )
+done
