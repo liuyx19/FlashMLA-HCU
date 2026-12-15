@@ -121,6 +121,8 @@ def verify(folders,rows,mode):
                     assert hit.get("late_join")==72,(k,hit)
                 if trial.get("CP8_R8_BODY")=="1" and k[1]>131072:
                     assert hit.get("prefix_cta")==72,(k,hit)
+                if trial.get("CP8_R8_BODY")=="long":
+                    assert hit.get("prefix_cta",0)==(72 if k[1]>262144 else 0),(k,hit)
             if trial.get("CP8_R8_SUBSET")=="1" and hit.get("medium_band"):
                 need=sum(n for name,n in hit.items() if name.startswith("repair_"))
                 assert hit.get("native_repair",0)==need,(k,hit)

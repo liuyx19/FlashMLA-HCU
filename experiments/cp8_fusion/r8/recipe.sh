@@ -8,7 +8,7 @@ for name in "${!CP8_R8_@}"; do
     esac
 done
 for name in joint tail front guard_w guard_w_tails bins4 stable_csa resample spread \
-            checked_gather repair subset part32 part48 part48_tails part64 part64_tails \
+            checked_gather repair subset body32 part32 part48 part48_tails part64 part64_tails \
             live32 live48 live64 live32_tails live48_tails live64_tails; do
     if [[ ! -s build/libr8_$name.so ]]; then
         echo "missing build/libr8_$name.so" >&2
@@ -25,3 +25,4 @@ export CP8_R8_READ=1 CP8_R8_META=1 CP8_R8_MAP=1 CP8_R8_DELAY=extra
 export CP8_R8_CHUNK=16384 CP8_R8_REPAIR=1 CP8_R8_WAIT=late
 export CP8_R8_CPG=1 CP8_R8_PAD=1
 export CP8_R8_SUBSET=1
+export CP8_R8_BODY=long

@@ -313,3 +313,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432317](cp8-r8-edgesD.csv) EDGES=1 的 5 个 Full 和 130000 的 SWA、Reuse，共 511 组阶段统计。f11r2n15 的 R7 总耗时偏高，此轮只用于定位。
 - [1432329](cp8-r8-body.csv) body32、body48、body48_tails、body64、body64_tails。单卡 32 组，262144 列用 CHUNK=16384 从 30.264 到 29.833 ms。仅当宽度超过 65536、分散采样并启用分段时使用简化内核。1432342 在 build/r8body 用 D 加 CPG、PAD，开关 BODY，按 on off 顺序跑三个最大的 Full。
 - [1432389](cp8-r8-tight.csv) 单卡 spread live chunk body tight。build.sh live56 live56_tails part56 part56_tails live36 live36_tails body36 body36_tails live24 body24。将候选容量减半，前缀门槛排名改为 56、36、24。1432411 使用 build/r8body 加 tight.patch，SAMPLE=tight，BODY、CPG、PAD 均为 1。
+
+- [1432342](cp8-r8-ab-body.csv) 开关对照。260000、262144、524288 三例分别净省 -0.080、-0.190、0.814 ms，采用 BODY=long，在压缩宽度超过 131072 时启用。候选 D 的发布配方再加 CPG=1、PAD=1，其余与本节 D 相同。

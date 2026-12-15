@@ -179,7 +179,8 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
             split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
         inputs = q[sl],k,sf,weights[sl],ks[sl],ke[sl]
         lens=lengths[sl]
-        interior=(spread and width>65536 and r8.options.get("CP8_R8_BODY")=="1")
+        body=r8.options.get("CP8_R8_BODY")
+        interior=spread and ((width>65536 and body=="1") or (width>131072 and body=="long"))
         filt = screen(inputs[3],tail,compact,lens,rank,interior)
         first = 8192 if width==32768 else 16384
         cap = width//4 if width==32768 else width//8
