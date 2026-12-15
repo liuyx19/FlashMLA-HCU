@@ -40,8 +40,10 @@ def collect(job):
                     assert r["slot"] == (route_id-i)%3
                     hits = r["r8_hits"]
                     assert hits.count("lt_graph") == (route == "r8_graph")
-                    assert hits.count("cached_qb") == (route == "r8_triton")
-                    assert hits.count("lt_qb") == (route != "r8_triton")
+                    # The audit repeats Q on the default stream without a graph.
+                    expected = 2 if i == 0 else 1
+                    assert hits.count("cached_qb") == expected * (route == "r8_triton")
+                    assert hits.count("lt_qb") == expected * (route != "r8_triton")
                     assert not any("fallback" in h for h in hits)
                     if i in (0, len(records[0])-1):
                         assert r["persistent_state"]["passed"]

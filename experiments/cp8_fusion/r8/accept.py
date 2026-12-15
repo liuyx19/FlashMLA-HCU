@@ -122,6 +122,11 @@ def verify(folders,rows,mode):
             assert hit.get("short_gather")==72,(k,hit)
         if trial.get("CP8_R8_SAMPLE") and k[0]==2 and k[1] in LARGE:
             assert sum(n for name,n in hit.items() if name.startswith("sample_"))==72,(k,hit)
+            if trial.get("CP8_R8_POSTPONE")=="1":
+                assert hit.get("postpone")==hit.get("postpone_remap")==hit.get("postpone_consume")==72,(k,hit)
+                assert not hit.get("postpone_dense"),(k,hit)
+            if trial.get("CP8_R8_HANDOFF")=="1" and k[1]>131072:
+                assert hit.get("native_handoff")==72,(k,hit)
             if trial["CP8_R8_SAMPLE"]=="tight":
                 rank="56" if k[1]<=131072 else "36" if k[1]<=262144 else "24"
                 assert hit.get("sample_"+rank)==hit.get("live"+rank)==72,(k,hit)
@@ -153,6 +158,8 @@ def verify(folders,rows,mode):
                 assert hit.get("fused_repair",0)==need,(k,hit)
         if trial.get("CP8_R8_LT") and r["rows"]>=int(trial["CP8_R8_LT"]):
             assert hit.get("lt_qb")==72,(k,hit)
+        if trial.get("CP8_R8_POSTPONE")=="1" and not trial.get("CP8_R8_LT") and r["rows"]>=3072:
+            assert hit.get("cached_qb")==72 and not hit.get("lt_qb"),(k,hit)
         if trial.get("CP8_R8_STABLE")=="1" and k[0] in (2,3) and r["rows"]>=512:
             assert hit.get("stable_csa")==72,(k,hit)
     assert sum(x["real_rows"] for x in rows)==852366
