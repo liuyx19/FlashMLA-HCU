@@ -2,18 +2,18 @@
 
 ## 恢复索引
 
-2026-12-16 01 时 53 分。G 代码 8a5365f。正式 warm 1434480、clean 1434482 已复算通过。baseline 1434484 待排程。独立诊断至 1434519 已完成，另有 1434683、1434764。F 代码 0200990，F 三组验收存于 5234160，请保留。
+2026-12-16 02 时 36 分。R8 已完成。推荐 G，计算代码 8a5365f，CP8_VARIANT=r8final。三组 64 例验收数据见 915f38a。主指标降 12.87%，长 Full 五例降 16.21%，L24 降 26.48%。清缓存相对 R7 降 12.36%，相对原始版降 40.18%。第 0 页与非确定性限制见[最终报告](cp8-r8.md#正确性专项复查)。F 的三组验收存于 5234160。
 
-1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
-2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. G 的正式表名为 cp8-r8-warmG.csv、cleanG 和 baselineG。accept.py MODE 仍为 warm、clean、baseline。逐组复算和逐卡审计后，使用 release.py、iterations.py、stability.py 生成 G 组清单及统计。
+1. 工作分支 opt/cp8-fusion-r8。三组正式测试共 24 个八卡分片和 9 项 G 诊断均已结束。下列命令用于核验已有结果，无需重新提交作业。
+2. RAW_IDS 按任务编号 0 至 7 排列。下方默认复算保留缓存组，清缓存和原始基线的原始编号见文末。
+3. [复现与核验](cp8-r8.md#复现与核验)列出全部步骤。正式结果文件名带 G，未标版本的三组表属于 F。
 
 ```bash
 git status -sb
 sacct -j 1434480,1434482,1434484,1434492,1434493,1434495,1434501,1434504,1434505,1434519,1434683,1434764 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmG.csv
+RAW_IDS="1434486 1434487 1434488 1434580 1434581 1434582 1434628 1434480"
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmG.csv
-python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
+python3 experiments/cp8_fusion/r8/release.py docs/results/cp8-r8-{warm,clean,baseline}G.csv
 ```
 
 工作目录 FlashMLA-HCU/build/8rank-baseline/source，分支 opt/cp8-fusion-r8。起点 f5d1fdfa2e0619eeda96a115349d4e601435bdb8，已核对本地和 origin/opt/cp8-fusion-r7。保留默认库和旧分支。
@@ -497,3 +497,11 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1434764 小行算子](cp8-r8-breakdown24G.csv) 及[轨迹](cp8-r8-edges24G.csv) 共 247 条序列。breakdown.py 1434764 加输出文件及 --repeats 8，核验每版每卡 8 次。旧作业 1434495 采用默认 4 轮，结果与原表逐字节一致。T=3 的两例 G 主机准备 1.806 与 1.820 ms，Attention 设备区间 0.869 与 2.185 ms。
 
 - [1434484 原始清缓存](cp8-r8-baselineG.csv) 的 JobIDRaw 为 1434862 1434883 1434897 1434922 1434933 1434943 1434968 1434484。accept.py --verify 一致，[逐卡表](cp8-r8-ranks-baselineG.csv) 已归档，64 例 869.213 → 519.943 ms，降 40.18%，64/64，574/576。KV 状态 4/4。三组 [release.py 检查](cp8-r8-releaseG.json) 35 项版本标识一致，[逐轮计时](cp8-r8-iterationsG.csv) 核验 1728 对，按 5000 次配对重采样生成[稳定性表](cp8-r8-stabilityG.csv)。离线复算 build/r8-offlineG.csv 与表逐字节相同。
+
+### R8 收尾
+
+- 计算代码 8a5365f，独立运行 CP8_VARIANT=r8final。R7 起点 f5d1fdf 和原始版本 2bfb081 保留。未修改默认库。发布入口和开关见[运行说明](../../experiments/cp8_fusion/r8/README.md)。
+- warm 1434480 的原始编号为 1434486 1434487 1434488 1434580 1434581 1434582 1434628 1434480。
+- clean 1434482 的原始编号为 1434672 1434673 1434674 1434710 1434722 1434723 1434766 1434482。
+- baseline 1434484 的原始编号为 1434862 1434883 1434897 1434922 1434933 1434943 1434968 1434484。
+- 本轮保留 G。停止扩展局部图、继续切分和增加预取深度的依据见[消融与失败原因](cp8-r8.md#方案取舍与消融)。真实连续层的页池生命周期、并发调度和端到端 TTFT 需要完整模型环境。测试目录中未完成的发布作业为零。
