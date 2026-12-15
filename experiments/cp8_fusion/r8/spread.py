@@ -1,0 +1,79 @@
+"""Exact screen after strided sampling with original-order M19 repairs."""
+import torch
+import cp8_compact
+from smoke import function,invoke
+from test_compact import inputs,original,measure
+
+spread=function("build/libr8_spread.so","r8_spread",4,2)
+restore=function("build/libr8_spread.so","r8_restore",4,2)
+select=function("build/libr8_resample.so","r7_track",5,2)
+
+
+def check(m,n,kind):
+    q,k,sf,w,ks,ke=inputs(m,n)
+    stride=(n-16384)//4096
+    span=stride<<12
+    split=min(16,m//32)
+    if kind=="ties":
+        w.zero_()
+    elif kind=="under":
+        sf[1:span].view(torch.uint8).fill_(103)
+        sf[0:span:stride].view(torch.uint8).fill_(126)
+        sf[span:].view(torch.uint8).fill_(103)
+    elif kind=="invalid":
+        ke[0]=span-1
+    k2,s2=map(torch.empty_like,(k,sf))
+    m19=function(f"../replay-bundle/repo/runtime/overlay-p/m19_topk_1024_{8192 if n==262144 else 4096}.so",
+                   "m8_launch",5,2)
+    ref=torch.empty((m,n),device=q.device)
+    invoke(original,[q,k,sf,w,ks,ke,ref],[m,n,n,split,0])
+    gold=torch.empty((m,512),device=q.device,dtype=torch.int32)
+    invoke(m19,[ref,ke,ks,gold,None],[m,n])
+    expected=gold.sort(1).values
+    raw=torch.arange(n,device=q.device)
+    permutation=torch.where(raw<span,(raw%4096)*stride+raw//4096,raw)
+    assert torch.equal(raw,permutation.sort().values)
+    for rank in ([96,64,48,32] if kind=="normal" else [64]):
+        suffix="_tails" if m%32 or n%128 else ""
+        fn=function(f"build/libr8_fast{rank}{suffix}.so","r8_checked",13,6)
+        def pack(qp,kp,sp,wp,*args):
+            wt=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w
+            wt=wt.view(-1,32,32).transpose(1,2).contiguous()
+            return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
+        cap=n if kind=="ties" else max(8192,n//16)
+        def issue(fn,values,ids,used,out,status,cap):
+            out.fill_(-1)
+            invoke(fn,[values,ids,used,out,status],[m,cap])
+            invoke(restore,[out,ks,ke,status],[m,stride])
+            return out,status,used,values,ids
+        def run(audit=False):
+            invoke(spread,[k,sf,k2,s2],[n,stride])
+            o,st,c,v,ix=cp8_compact.select(q,k2,s2,w,ks,ke,original,pack,split,0,4096,cap,
+                                          selector=select,repair=m19,defer=issue)
+            code,repaired=st[:2].tolist()
+            if code==8 and 0<repaired<=32:
+                cp8_compact.repair_rows((q,k,sf,w,ks,ke),st[2:2+repaired],o,original,m19)
+                code=0
+            if audit:
+                assert torch.equal(k2,k[permutation]) and torch.equal(s2,sf[permutation])
+                if kind=="invalid":
+                    assert code&128
+                elif not code:
+                    assert torch.equal(o.sort(1).values,expected)
+                    if kind!="normal":
+                        assert repaired==32
+                    for off in range(0,m,128):
+                        sl=slice(off,off+128)
+                        mask=torch.arange(cap,device=q.device)[None,:]<c[sl,None]
+                        got=ref[sl].gather(1,permutation[ix[sl].masked_fill(~mask,0).long()])
+                        assert torch.equal(v[sl][mask].view(torch.int32),got[mask].view(torch.int32))
+                return code,repaired,int(c.min()),int(c.max())
+        code,rep,lo,hi=run(True)
+        print("SPREAD",m,n,kind,rank,cap,lo,hi,rep,code,measure(run) if not code else 0,flush=True)
+
+
+torch.manual_seed(8519)
+for kind in ("under","ties","invalid"):
+    check(32,65536,kind)
+for m,n in ((3962,65000),(4096,65536),(3828,130000),(4096,131072),(4096,262144)):
+    check(m,n,"normal")

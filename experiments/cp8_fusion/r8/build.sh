@@ -45,6 +45,7 @@ for item in "$@"; do
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
         front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
         ceil) src="$dir/ceil.hip"; flags=() ;;
+        spread) src="$dir/spread.hip"; flags=() ;;
         lt_plan) src="$dir/lt_plan.hip"; flags=(); link=(-L"$ROCM_PATH/lib" -lhipblaslt) ;;
         stable_csa)
             CP8_ORDER=save CP8_R7_SPLIT_LDS=1 CP8_R8_CSA_BUILD=stable AICC="$ROCM_PATH/bin/aicc" \

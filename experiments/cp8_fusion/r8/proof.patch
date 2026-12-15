@@ -1,0 +1,29 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -89,0 +90 @@
++    spread=False
+@@ -97,0 +99,13 @@
++        spread=(r8.options.get("CP8_R8_SPREAD")=="1" and len(bands)==1 and
++                stream==other and not k.data_ptr()%16)
++    keys,scales=k,sf
++    if spread:
++        step_k=(width-16384)//4096
++        keys,scales=torch.empty_like(k),torch.empty_like(sf)
++        move=r8.library("spread","r8_spread",4,2)
++        restore=r8.library("spread","r8_restore",4,2)
++        rc=move(k.data_ptr(),sf.data_ptr(),keys.data_ptr(),scales.data_ptr(),
++                width,step_k,stream.cuda_stream)
++        if rc:
++            raise RuntimeError(("R8 key rearrange",rc))
++        r8.hits.append("spread")
+@@ -116,0 +131,2 @@
++            if spread:
++                out.fill_(-1)
+@@ -117,0 +134,3 @@
++            if spread and not rc:
++                rc=restore(out.data_ptr(),ks.data_ptr(),ke.data_ptr(),status.data_ptr(),
++                           len(out),step_k,other.cuda_stream)
+@@ -151 +170,2 @@
+-        out,status,event = cp8_compact.select(*inputs,base.prefix_score,filt,split,order,
++        screen_inputs=(inputs[0],keys,scales,*inputs[3:]) if spread else inputs
++        out,status,event = cp8_compact.select(*screen_inputs,base.prefix_score,filt,split,order,

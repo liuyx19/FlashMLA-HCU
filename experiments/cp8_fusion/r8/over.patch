@@ -1,0 +1,6 @@
+--- a/s4b-attention-8rank/python/replay_suite_v7.py
++++ b/s4b-attention-8rank/python/replay_suite_v7.py
+@@ -235,0 +236,3 @@
++     if os.getenv("CP8_R8_SWA")=="early":
++      import cp8_r8_prefetch
++      cp8_r8_prefetch.install(layer,backend)

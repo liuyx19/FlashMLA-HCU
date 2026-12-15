@@ -23,7 +23,7 @@ hostname
 git rev-parse HEAD
 test -n "$CP8_CASES"
 export CP8_R8_STAGE="${CP8_R8_STAGE:-r8trial}"
-[[ "$CP8_R8_STAGE" == r8trial || "$CP8_R8_STAGE" == r8next ]]
+[[ "$CP8_R8_STAGE" =~ ^r8(trial|next|proof|over)$ ]]
 sha256sum "build/$CP8_R8_STAGE/s4b-attention-8rank/python/"*.py
 python -c 'import runpy,sys
 from pathlib import Path
@@ -32,5 +32,6 @@ suite=(Path("build")/os.environ["CP8_R8_STAGE"]/"s4b-attention-8rank/python").re
 sys.path.insert(0,str(suite))
 import launch_replay
 assert Path(launch_replay.__file__).parent==suite
+sys.path.insert(0,str(Path("../../../experiments/flashmla8rank_baseline").resolve(strict=True)))
 runpy.run_path("../../../experiments/flashmla8rank_baseline/launch_native.py", run_name="__main__")' \
     ../replay-bundle/repo --suite --warmup "${WARM:-3}" --repeats "${REPS:-7}" --output "fusion-$SLURM_JOB_ID"

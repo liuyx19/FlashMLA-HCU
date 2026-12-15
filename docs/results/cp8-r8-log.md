@@ -180,3 +180,11 @@
 - [1430765](cp8-r8-emittail.csv) 3962×65000、3828×130000、4096×65536 共 21 点，计时包含尾行补齐。各点保留短缺行数、修复行数和拒绝状态。
 - c9c568e 对应 trial.patch 后加 next.patch，目录 build/r8next，作业 1430800 和 1430804 加 CP8_R8_STAGE=r8next，分别为 B + STABLE=1 PACK_SMALL=1 七例短尾，以及 1430604 同设置加 EMIT=8 的五例 Full。原目录的 B 不变。
 - B 分片 3 和 4 原始编号 1430718 和 1430719。L24 首八例降低 26.02%，测量 72/72 更快，全量无差异。L0 累计 16 例 95.675 → 87.426 ms，有效行无差异。仍需 5、6、7 三片才能整体复核。
+
+### 真实分布与短前缀拒绝重算
+
+- 隔离筛选器通过 runpy 调用冻结启动器时缺收集脚本路径，1430599、1430604、1430607、1430619、1430800、1430804 在八卡回放后均以 ModuleNotFoundError 收尾。保留 Slurm FAILED 标记。按原命令 python3 ../../../experiments/flashmla8rank_baseline/collect_replay.py ../replay-results/fusion-JOB --output ../replay-results/fusion-JOB/summary 补收。这些试验均不作正式验收。已在 trial.sbatch 修复后续作业。
+- [1430599](cp8-r8-lt-real.csv) 单独 LT=1026 六例降低 0.79%，32/42，L0 整体慢 0.68%。[1430607](cp8-r8-stable-real.csv) STABLE=1 五例降 0.23%，20/35，主要价值在桶内顺序。[1430800](cp8-r8-smallpacked.csv) 小行 B 加稳定排序与 PACK_SMALL，七例降 16.90%，49/49，补齐峰值 2.78125 和 4.75。[1430408](cp8-r8-rowsB.csv) B 对 R7 三例短尾，262147 L2 有效 Q、索引、KV 不变，B 有 400 个补齐行观测的索引和 KV 相对该版本首次不同。两侧有效行原生同输入 Attention 重复均可不一致。
+- [1430619](cp8-r8-edges.csv) 6 例 322 行事件。524288 L2 的 B，GPU 45.42 ms，打分选择在 7.89 至 39.79 ms，SWA 和压缩缓存预取在其后。嵌套 CPU 与 GPU 时间不能相加。
+- [1430604](cp8-r8-sample-real.csv) 和 [1430804](cp8-r8-emit-real.csv) 五例真实长 Full，连续前缀缩短到 4096 且门槛排名设为 96、64、48，各慢 36.38% 和 36.06%。最长形状每卡需要 128 至 180 行修复，超 32 行后重算全部。此处要读取 r8_paths 的 batch_fallback，fallback_bands 仅对应父代标志。
+- [1430861](cp8-r8-spread.csv) 对全行有效的 K 前部作矩形转置，4096 间隔抽样，不超出各行 ke。选择完先恢复列号，再用原顺序重算少量行。23 点覆盖极值和恢复，最长 4096/32 时 30.289 ms。1430929 在 build/r8proof 对 next.patch 追加 proof.patch，用 SPREAD=1；1431000 在 build/r8over 追加 over.patch 和 SWA=early，压缩结束、先前的集合通信完成后提前预取。
