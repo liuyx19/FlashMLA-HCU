@@ -7,6 +7,8 @@ import csv
 def convert(job, tag, mode):
     columns = {
         "LAYOUT": "T width layout unequal parent_ms core_ms total_ms",
+        "PANEL": "T width splits layout unequal parent_ms pack_ms core_ms total_ms",
+        "QSLICE": "T tail bm bn bk waves swap unequal regular_vgpr rotary_vgpr old_ms sliced_ms",
         "TAIL": "T K N rotate cfg unequal old_hip_ms trial_ms",
         "STRESS": "library T K N cfg unequal trial_ms",
         "DUAL": "T schedule ms",
@@ -29,7 +31,7 @@ def convert(job, tag, mode):
         if row and row[0] == tag:
             assert len(row) == len(columns)+1, line
             records.append(row[1:])
-    assert len(records) in {"CEIL":(3,),"OCC":range(5,150),
+    assert len(records) in {"CEIL":(3,),"OCC":range(5,150),"QSLICE":range(1,193),"PANEL":range(4,48),
                             "FRONT":(8,),"FINISH":(15,),"DUAL":(24,),"SWEEP":range(120,210),"BOUNDS":(21,),
                             "STRESS":(42,84),"TAIL":(80,160),"LAYOUT":(4,12),"SCREEN":range(3,256),"GRAPH":(8,),
                             "PIPE":(21,),"STAGE":(9,),"SHARD":(4,),"EXACT":range(6,96)}[tag]
@@ -45,7 +47,7 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("job")
     p.add_argument("tag",choices=["LAYOUT","TAIL","STRESS","SCREEN","GRAPH","PIPE","STAGE","SHARD",
-                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC"])
+                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC","QSLICE","PANEL"])
     p.add_argument("mode")
     args=p.parse_args()
     convert(args.job,args.tag,args.mode)

@@ -20,12 +20,15 @@ for item in "$@"; do
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
         front) src="$dir/front.hip"; flags=(-DR8_INTRINSIC=1 -DR8_INDIRECT=1 -DR8_SPLIT=1) ;;
         ceil) src="$dir/ceil.hip"; flags=() ;;
+        panel4|panel8|panel4d|panel8d)
+            src="$dir/panels.hip"; flags=("-DR8_PANEL_WAVES=${item:5:1}")
+            if [[ "$item" == *d ]]; then flags+=(-DR8_PANEL_DELAY=1); fi ;;
         fp8) src="$dir/fp8.hip"; flags=() ;;
         exact) src="$dir/exact.hip"; flags=() ;;
         intrinsic) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1) ;;
         d2l) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1) ;;
         bucket) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1) ;;
-        bucketz|bucketd|bucketdz|bucketu|bucketu2)
+        bucketz|bucketd|bucketdz|bucketu|bucketu2|bucketwc|bucketww|bucketwc0|bucketww0)
             src="$dir/exact.hip"
             flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1)
             case "$item" in
@@ -34,6 +37,10 @@ for item in "$@"; do
                 bucketdz) flags+=(-DR8_DELAY=1 -DR8_ZERO=1) ;;
                 bucketu) flags+=(-DR8_DELAY=1 -DR8_ZERO=1 -DR8_UNROLL=2) ;;
                 bucketu2) flags+=(-DR8_ZERO=1 -DR8_UNROLL=2) ;;
+                bucketwc*) flags+=(-DR8_COLUMN_TILES=4)
+                    if [[ "$item" == *0 ]]; then flags+=(-DR8_ZERO=1); fi ;;
+                bucketww*) flags+=(-DR8_INT_WAVES=8)
+                    if [[ "$item" == *0 ]]; then flags+=(-DR8_ZERO=1); fi ;;
             esac ;;
         joint) src="$dir/joint.hip"; flags=() ;;
         split) src="$dir/joint.hip"; flags=(-DR8_SPLIT=1) ;;
@@ -76,6 +83,19 @@ for item in "$@"; do
         wave_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVE=1) ;;
         raw_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR7_TAILS=1) ;;
         wide) [[ "$item" == dense_* ]] || exit 2; flags+=(-DR8_WIDE=1) ;;
+        widei|wider|wideni|widens)
+            [[ "$item" == dense_* ]] || exit 2
+            flags+=(-DR8_WIDE=1 -DR8_W=1)
+            case "$item" in
+                dense_widei|dense_wideni|dense_widens) flags+=(-DR8_NOW=1) ;;
+            esac
+            if [[ "$item" != dense_widei ]]; then
+                flags+=("-I$(dirname "$src")")
+                sed 's/: "=[\&]v"(d) : "v"(a), "v"(b), "v"(c)/: "=v"(d) : "v"(a), "v"(b), "0"(c)/' \
+                    "$src" > "build/$item.hip"
+                src="build/$item.hip"
+            fi
+            if [[ "$item" == dense_widens ]]; then flags+=(-DR7_STATIC=1); fi ;;
         w) flags+=(-DR8_W=1) ;;
         qw) flags+=(-DR8_W=1 -DR8_Q=1) ;;
         lanes) flags+=(-DR8_W=1 -DR8_Q=2) ;;
