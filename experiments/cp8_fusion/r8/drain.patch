@@ -1,0 +1,14 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -212,0 +213,11 @@
++    if r8.options.get("CP8_R8_DRAIN")=="1" and rank and stream==other:
++        from cp8_r8_prefetch import call
++        state=call.get()
++        if state is not None and state[2] is not None:
++            slots_cp=getattr(state[2],"_broadcast_slots",None)
++            if slots_cp is not None:
++                for kind in ("swa","extra"):
++                    active=slots_cp.pending(kind)
++                    if active.active and active.layer_id==state[0].layer_id:
++                        slots_cp.finish(kind,state[0].layer_id)
++                        r8.hits.append("drain_"+kind)

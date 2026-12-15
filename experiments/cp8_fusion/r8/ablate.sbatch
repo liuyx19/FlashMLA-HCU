@@ -28,6 +28,7 @@ case "$1" in
     repair) flag=CP8_R8_REPAIR ;;
     subset) flag=CP8_R8_SUBSET ;;
     wait) flag=CP8_R8_WAIT ;;
+    drain) flag=CP8_R8_DRAIN ;;
     chunk) flag=CP8_R8_CHUNK ;;
     earlier) flag=CP8_R8_CHUNK ;;
     body) flag=CP8_R8_BODY ;;

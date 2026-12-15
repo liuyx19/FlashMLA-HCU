@@ -395,3 +395,8 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - [1433210](cp8-r8-kvF.csv) F 和 R7 六个 L2 读写地址统计相同。4099、8193、16385 第 0 卡在槽 0 各写 2050、4097、8193 次。六例重映射及页面索引读取前 128 槽均为零。262147 未经过相同的写入口。
 - F 以外的独立实验 [1433270](cp8-r8-aos.csv)，build.sh aos_select pair24 pair36 pair36_tails pair56 pair56_tails，bench.sbatch spread live chunk body tight test=ref,pair,pair,ref。对每项候选用一次 int2 写回 FP32 原始比特和 INT32 列号。32 个点核对值、选择集合、修复和拒绝路径。五个普通形状各两次取均值后合计 76.918 → 76.850 ms，前两个慢。[反汇编](cp8-r8-isa-aos.csv) 规整块 177 → 180 VGPR，16 KiB LDS、128 条静态 MMAC、无溢出。写操作减少，分桶取值行距加倍。收益很小且不稳定，放弃该布局。首次反汇编检查将选择器误当作矩阵核，已按符号分类再核对。
+
+- 1433345 以 0200990 运行代码的独立副本 build/r8drain 加 [drain.patch](../../experiments/cp8_fusion/r8/drain.patch) 和 DRAIN=1。将 SWA、Extra 广播槽结束时原本在主流登记的等待提前至状态回读之前。仅作用于当前层、已进入采样路径的单带。ablate.sbatch drain on off，首例 8 次预热，其余 3 次，7 次配对，五个真实长 Full。
+
+- c918d05 另行 git archive 导出 api、kernels、build.sh、experiments/cp8_fusion 和 s4b-attention-8rank 至 build/r8rebuildf，链接同一 third_party，显式设置 HYTLASS_ROOT，执行 build.sh release。rebuild.py build/r8rebuildf/build --save docs/results/cp8-r8-rebuild.csv，[比对](cp8-r8-rebuild.csv) 23 库的 gfx936 .text 及 156 个设备核的元数据检查全部通过，22 个 DSO 字节相同。唯一整库不同的 stable_csa 含绝对路径字符串与主机端差异。
+- iterations.py 导出 E 的 576 个逐轮八卡最大值，用 stability.py 分别走原始逐卡 JSON 与 --iterations 复算 200 次配对重采样，输出经 cmp 完全相同。正式组使用 5000 次。

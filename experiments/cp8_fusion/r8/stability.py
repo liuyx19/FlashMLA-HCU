@@ -3,17 +3,39 @@ import argparse
 import csv
 import json
 import random
+from collections import defaultdict
 from pathlib import Path
 from statistics import median
 from accept import groups
 
 
-def load(path):
+def load(path, iterations=None):
+    grouped=defaultdict(list)
+    if iterations is not None:
+        with iterations.open() as fp:
+            for x in csv.DictReader(fp):
+                if x["test"]==path.stem:
+                    grouped[x["job"],x["length"],x["layer"]].append(x)
     with path.open() as fp:
         results=list(csv.DictReader(fp))
     assert len(results)==len({(x['layer'],x['length']) for x in results})
     for r in results:
+        if iterations is not None:
+            pairs=grouped.pop((r["job"],r["length"],r["layer"]))
+            assert len(pairs)==int(r["repeats"])==9
+            assert sorted(int(x["iteration"]) for x in pairs) in (list(range(5,14)),list(range(20,29)))
+            for x in pairs:
+                assert x["T"]==r["rows"] and x["parent"]==r["parent"]
+                assert x["first"]==("r8" if int(x["iteration"])%2 else x["parent"])
         r.update((k,int(r[k])) for k in ('layer','length','rows','repeats'))
+        if iterations is not None:
+            for label in ("base","optimized"):
+                for name in (label,label+"_wall"):
+                    values=[float(x[name+"_ms"]) for x in sorted(pairs,key=lambda x:int(x["iteration"]))]
+                    assert median(values)==float(r[name+"_ms"]) and min(values)>0
+                    if name==label:
+                        r[label]=values
+            continue
         root=Path("../replay-results")/r["job"]
         name=f"length-{r['length']}-v6--layer{r['layer']}--rank"
         devices=[json.loads((root/(name+str(i)+".json")).read_bytes()) for i in range(8)]
@@ -23,6 +45,7 @@ def load(path):
             samples=[max(v["gpu_event_ms"] for v in it) for it in zip(*seq) if not it[0]["warm"]]
             assert len(samples)==r["repeats"] and abs(median(samples)-float(r[target+"_ms"]))<1.e-8
             r[target]=samples
+    assert not grouped
     return results
 
 
@@ -53,14 +76,17 @@ def stats(rows,draws):
 
 
 if __name__=="__main__":
+    if not __debug__:
+        raise RuntimeError("Validation requires assertions")
     p=argparse.ArgumentParser()
     p.add_argument("csv",type=Path,nargs="+")
     p.add_argument("--draws",type=int,default=5000)
+    p.add_argument("--iterations",type=Path,help="Offline export from iterations.py")
     p.add_argument("--save",type=Path)
     a=p.parse_args()
     report=[]
     for f in a.csv:
-        for tag,rows in groups(load(f)):
+        for tag,rows in groups(load(f,a.iterations)):
             if not rows:
                 continue
             s=stats(rows,a.draws)
