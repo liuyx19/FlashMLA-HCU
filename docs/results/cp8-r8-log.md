@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 21 时 21 分。F 的代码提交为 0200990，配方 RESTORE=twin，PROJECTIONS=v2。1433203 保留缓存，1432876 逐轮清缓存改为 afterany:1433203 并已经 release，1432880 原始基线 afterany:1432876。后两组只有作业名仍保留 E，实际从 F 的 recipe.sh 加载。三组复核完成前勿改动运行源码及库。
+2026-12-15 21 时 59 分。F 的代码提交为 0200990。保留缓存 1433203 全部完成并复算，552.696 → 488.581 ms，降 11.60%。1432876 清缓存、1432880 原始对照已解除暂停并依序排队。后两组仅作业名仍保留 E，实际从 F 的 recipe.sh 加载。勿改动计时所用源码和库。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 保留缓存 RAW_IDS 为 1433242 1433243 1433244 1433330 1433340 1433353 1433408 1433203。诊断 1433210 和 1433214 已通过，1433215 单独入口，1433217 分段。另有 1433454 检查提前登记等待。各组验收按报告复算，E 数据仅作历史筛选。
+3. 已归档保留缓存、KV、显存。剩余诊断 1433215 单独入口、1433217 分段、1433511 两类短尾，另有 1433454 提前登记等待的隔离实验。按报告复算清缓存、baseline 和三组交叉核验。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433215,1433217,1433454 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433215,1433217,1433454,1433511 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -404,3 +404,6 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1433214](cp8-r8-memory.csv) 两个独立进程共 11 例。131072 L2 的调用峰值 4345.69 → 3312.80 MiB，最长 Full 3655.80 → 3393.54 MiB。L0 和 L3 的独立样本增长约 6 MiB。均无状态异常。
 
 - 1433345 未进入计时，隔离目录缺少 build 链接，启动器拒绝缺少 libflashmla_hcu.so 的运行。在 build/r8drain 下链接 build 至上一级，确认源库 SHA256 为 efa66de664164628b2b53b37d4aa084cf37b470f8a1b32599d414524783aa605。1433454 原参数重提。
+
+- 1433203 [保留缓存正式组](cp8-r8-warm.csv)，accept.py 保存并从原记录重算一致。[512 份逐卡记录](cp8-r8-ranks-warm.csv) 通过版本核对。总和 552.696 → 488.581 ms，降 11.60%，64/64 例，560/576 对。长五例降 14.46%，45/45 对，L24 降 26.30%，144/144 对。各版各有四次已知第 0 页状态差异。65539 L2 卡 6 在 R7 正式轮均与快照一致，R8 有 4/9 次差异，最大 0.02734375。
+- 1433511 为 F 加 TRACE=tail、SEPARATE=1，32769、65539、262147 两种 CSA 各 4+24 次，afterany:1433217。额外诊断独立计数，不替换正式结果。
