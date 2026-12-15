@@ -179,6 +179,16 @@ def transform(source):
         anchor = "            logits = "
         assert body.count(anchor) == 1
         body = body.replace(anchor,'''            import cp8_r7
+            if start == 0 and getattr(cp8_r7, 'batch_publish', None) is not None:
+                if (cp8_r7.enabled and topk == 512 and publish is None and consume is None
+                        and candidate_blocks is None and not indexer.uses_candidates
+                        and not indexer.is_candidate_source and len(q_lens_cpu)==1
+                        and cp8_r7.batch_publish(q,kv,weights,ks,ke,compress_lens,width,
+                            k_slots,page_indices[:offset,:topk],
+                            raw_indices[:offset,:topk] if raw_indices is not None else None,
+                            topk_transform_ragged_v2,dsv41_ragged_topk_postprocess,
+                            offset,step,q_lens_cpu)):
+                    break
             if (cp8_r7.enabled and topk == 512 and publish is None and consume is None
                     and candidate_blocks is None and not indexer.uses_candidates
                     and not indexer.is_candidate_source and len(q_lens_cpu)==1

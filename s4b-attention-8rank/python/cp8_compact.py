@@ -22,7 +22,7 @@ def repair_rows(inputs, rows, chosen, score, m19):
 
 def select(q, k, sf, weights, start, stop, prefix_score, compact, splits, mode, first, cap,
            diagnostic=False, marks=None, selector=None, lengths=None, repair=None, hits=None,
-           buffers=None):
+           buffers=None, defer=None):
     device=q.device
     m,n=len(q),len(k)
     if buffers is None:
@@ -55,6 +55,8 @@ def select(q, k, sf, weights, start, stop, prefix_score, compact, splits, mode, 
         marks[1].record()
     if selector is not None:
         chosen=torch.empty((m,512),device=device,dtype=torch.int32)
+        if defer is not None:
+            return defer(selector,values,ids,counts,chosen,status,cap)
         rc=selector(*[x.data_ptr() for x in (values,ids,counts,chosen,status)],m,cap,stream)
         if rc:
             raise RuntimeError(("R7 select",rc))

@@ -8,8 +8,12 @@ dir=experiments/cp8_fusion/r8
 mkdir -p build
 for item in "$@"; do
     src=s4b-attention-8rank/chain_source/native/dg_hist_score/score.hip
-    flags=(-DR7_ROTATE=1 -DR7_COMPACT=1)
-    case "$item" in
+    flags=(-DR7_ROTATE=1)
+    if [[ "$item" != dense_* ]]; then
+        flags+=(-DR7_COMPACT=1)
+    fi
+    case "${item#dense_}" in
+        tail) src="$dir/tail.hip"; flags=() ;;
         w) flags+=(-DR8_W=1) ;;
         qw) flags+=(-DR8_W=1 -DR8_Q=1) ;;
         lanes) flags+=(-DR8_W=1 -DR8_Q=2) ;;

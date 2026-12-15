@@ -1,0 +1,32 @@
+"""Convert single-device benchmark logs to a compact table without averaging trials."""
+from pathlib import Path
+import argparse
+import csv
+
+
+def convert(job, tag, mode):
+    columns = {
+        "LAYOUT": "T width layout unequal parent_ms core_ms total_ms",
+        "TAIL": "T K N rotate cfg unequal old_hip_ms trial_ms",
+    }[tag].split()
+    records = []
+    for line in Path(f"build/cp8-{job}.log").read_text().splitlines():
+        row = line.split()
+        if row and row[0] == tag:
+            assert len(row) == len(columns)+1, line
+            records.append(row[1:])
+    assert len(records) == {"TAIL":80,"LAYOUT":12}[tag]
+    print(job, len(records), "disagree", sum(int(row[columns.index("unequal")])!=0 for row in records))
+    with Path(f"docs/results/cp8-r8-{mode}.csv").open("w") as fp:
+        writer=csv.writer(fp,lineterminator="\n")
+        writer.writerow(["job",*columns])
+        writer.writerows([job,*r] for r in records)
+
+
+if __name__ == "__main__":
+    p=argparse.ArgumentParser()
+    p.add_argument("job")
+    p.add_argument("tag",choices=["LAYOUT","TAIL"])
+    p.add_argument("mode")
+    args=p.parse_args()
+    convert(args.job,args.tag,args.mode)

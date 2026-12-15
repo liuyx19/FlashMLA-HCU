@@ -7,10 +7,16 @@ hits = []
 
 
 def install():
+    if options.get("CP8_R8_BANDS_MODE"):
+        import cp8_r7
+        import cp8_r8_bands
+        cp8_r7.batch_publish = cp8_r8_bands.publish
+
+
+def bind(layer):
     if options.get("CP8_R8_Q"):
-        from sglang.srt.models.deepseek_v4 import MQALayer
         import cp8_r8_q
-        cp8_r8_q.install(MQALayer)
+        cp8_r8_q.install(type(layer))
 
 
 def begin(label):

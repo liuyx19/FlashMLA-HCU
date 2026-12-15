@@ -1,0 +1,94 @@
+"""Drain exact CP8 bands together. No page can be consumed before all statuses pass."""
+from functools import lru_cache
+
+import torch
+import cp8_compact
+import cp8_r5
+import cp8_r7 as base
+import cp8_r8 as r8
+import cp8_fusion
+
+
+@lru_cache(None)
+def auxiliary(device):
+    return torch.cuda.Stream(device=device)
+
+
+def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, post,
+            offset, step, counts):
+    if not r8.active or width not in (130000,131072,262144):
+        return False
+    from r14_attention_m19_live import launcher, spans
+    k,sf = kv
+    if (len(k)!=width or len(q)!=offset or counts[0]!=offset or not q.is_cuda
+            or q.shape!=(offset,32,128) or weights.shape!=(offset,32)
+            or k.shape!=(width,64) or sf.shape!=(width,) or slots.ndim!=1 or len(slots)<width
+            or weights.dtype!=torch.float32 or q.dtype!=torch.bfloat16
+            or sf.dtype!=torch.int32 or k.dtype not in (torch.uint8,torch.int8)
+            or any(x.shape!=(offset,) or x.dtype!=torch.int32 for x in (ks,ke,lengths))
+            or any(x.device!=q.device or not x.is_contiguous() for x in (q,k,sf,ks,ke,weights,lengths))
+            or torch.cuda.is_current_stream_capturing()):
+        return False
+    bands = list(spans(q,width,offset,step,counts,None))
+    if not 2 <= len(bands) <= 4:
+        return False
+    tail = width==130000
+    if any(not (b-a in (1908,1920) if tail else (b-a,width,width) in cp8_r5.plans)
+           for a,b in bands):
+        return False
+    stream = torch.cuda.current_stream(q.device)
+    mode = r8.options["CP8_R8_BANDS_MODE"]
+    other = auxiliary(q.device) if mode=="pipe" else stream
+    assert mode in ("pipe","batch")
+    queue = []
+    m19 = launcher(1024,8192 if width==262144 else 4096)
+    compact = base.library("tails" if tail else "rotcompact","r7_compact",12,6)
+    selector = base.library("select","r7_track",5,2)
+
+    def issue(fn, v, ids, used, out, status, cap):
+        if other!=stream:
+            other.wait_stream(stream)
+        rc = fn(v.data_ptr(),ids.data_ptr(),used.data_ptr(),out.data_ptr(),status.data_ptr(),
+                len(out),cap,other.cuda_stream)
+        if rc:
+            raise RuntimeError(("R8 exact selection",rc))
+        # This event also protects device memory allocated by the producer stream.
+        done = None
+        if other!=stream:
+            done = other.record_event()
+            for tensor in (v,ids,used,out,status):
+                tensor.record_stream(other)
+        return out,status,done
+
+    for a,b in bands:
+        sl = slice(a,b)
+        split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
+        inputs = q[sl],k,sf,weights[sl],ks[sl],ke[sl]
+        out,status,event = cp8_compact.select(*inputs,base.prefix_score,compact,split,order,
+                              16384,width//8,selector=selector,lengths=lengths[sl],repair=m19,
+                              defer=issue)
+        queue.append((sl,inputs,out,status,event))
+    if other!=stream:
+        stream.wait_event(queue[-1][-1])
+    info = torch.stack([status[:2] for _,_,_,status,_ in queue]).tolist()
+    if any(code and not (code==8 and 0<count<=32) for code,count in info):
+        r8.hits.append("batch_fallback")
+        return False
+    for (sl,inputs,out,status,_),(code,count) in zip(queue,info):
+        if code:
+            cp8_compact.repair_rows(inputs,status[2:2+count],out,base.prefix_score,m19)
+            r8.hits.append("ties_"+str(count))
+        dst = pages[sl]
+        logical = raw[sl] if raw is not None else None
+        if not base.publish_hip(out,slots,dst,logical):
+            return False
+        if cp8_fusion.audit:
+            ref = torch.empty_like(dst)
+            raw_ref = torch.empty_like(logical) if logical is not None else None
+            ok = base.publish(inputs[0],kv,inputs[3],inputs[4],inputs[5],lengths[sl],width,
+                              slots,ref,raw_ref,native,post)
+            if not ok or not torch.equal(ref,dst) or (raw_ref is not None and
+                                                       not torch.equal(logical,raw_ref)):
+                raise ValueError(("R8 band publication",sl))
+        r8.hits.append(mode+"_band")
+    return True

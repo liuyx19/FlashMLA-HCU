@@ -31,7 +31,7 @@ def test(m,n,splits,mode):
     parent = lambda:run(orig,(q,w),ref)
     parent()
     for kind in ("w","qw","lanes"):
-        kernel = function(f"build/libr8_{kind}.so","dg_hist_score",7,5)
+        kernel = function(f"build/libr8_dense_{kind}.so","dg_hist_score",7,5)
         packed = layout(q,w,kind)
         pure = lambda:run(kernel,packed,tmp)
         full = lambda:run(kernel,layout(q,w,kind),tmp)

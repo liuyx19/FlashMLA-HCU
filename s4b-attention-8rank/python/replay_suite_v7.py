@@ -226,6 +226,8 @@ try:
    state=chain_codec.load(case/'input.pkl',repo,device='cuda',groups=groups,host_cache=host_cache)
    if i==0:
     layer=state['layer'];backend=state['backend']
+    if r8_run:
+     cp8_r8.bind(layer)
     model_modules={name:require_chain_module(value,staged_vendor) for name,value in (
       ('layer',layer),('backend',backend),('pool',backend.token_to_kv_pool),
       ('wo_a',layer.wo_a),('wo_b',layer.wo_b),('compressor',layer.compressor),
