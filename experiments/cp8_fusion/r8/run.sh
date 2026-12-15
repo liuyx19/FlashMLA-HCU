@@ -31,5 +31,8 @@ case "${CP8_R8_TEST:-warm}" in
         esac ;;
     *) exit 2 ;;
 esac
+if [[ "${CP8_R8_TRACE:-}" == kv ]]; then
+    export CP8_R7_KV=1
+fi
 git rev-parse HEAD
 source experiments/cp8_fusion/run.sbatch

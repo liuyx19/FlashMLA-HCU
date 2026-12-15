@@ -17,7 +17,24 @@ def describe(tensor):
 
 
 def trace(fn,state):
+    import os
+    extra = os.getenv("CP8_R8_TRACE")=="kv"
     records=[]
+    def snapshot(step):
+        import hashlib
+        core=state["backend"].forward_metadata.core_attn_metadata
+        out=[]
+        for key in ("c2_sparse_raw_indices","c2_sparse_page_indices","c2_sparse_topk_lengths",
+                    "swa_page_indices","swa_topk_lengths"):
+            x=getattr(core,key,None)
+            if not isinstance(x,torch.Tensor):
+                continue
+            t=x.detach().contiguous().reshape(-1).view(torch.uint8).cpu()
+            out.append(dict(file=step,fn="fingerprint",parameter=key,shape=list(x.shape),
+                            dtype=str(x.dtype),bytes=t.numel(),
+                            sha256=hashlib.sha256(t.numpy().tobytes()).hexdigest()))
+        return out
+    before=snapshot("input") if extra else []
     def watch(frame,event,arg):
         if event!="call":
             return
@@ -41,4 +58,5 @@ def trace(fn,state):
         val=getattr(core,key,None)
         if isinstance(val,torch.Tensor):
             records.append(("final","selection",key,val))
-    return result,[dict(file=f,fn=n,parameter=k,**describe(t)) for f,n,k,t in records]
+    data=[dict(file=f,fn=n,parameter=k,**describe(t)) for f,n,k,t in records]
+    return result, (data+before+snapshot("output")) if extra else data

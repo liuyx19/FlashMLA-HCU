@@ -17,4 +17,21 @@ def transform(source):
     edge = '                ceil_align(max(lc_per_req), 4),\n                candidate_blocks=candidate_blocks,\n'
     assert body.count(edge)==1
     body = body.replace(edge,'                requested_width,\n                candidate_blocks=candidate_blocks,\n',1)
+    import os
+    if os.getenv("CP8_R8_MEDIUM"):
+        anchor='            score_arena = create_score_scope('
+        assert body.count(anchor)==1
+        body=body.replace(anchor,'''            if (requested_width in (32768,65536) and candidate_blocks is None
+                    and indexer.index_topk==512 and not indexer.uses_candidates
+                    and not indexer.is_candidate_source and len(q_lens_cpu)==1):
+                import cp8_r7
+                from lightop.attention import dsv41_ragged_topk_postprocess
+                if (cp8_r7.enabled and getattr(cp8_r7,"batch_publish",None) is not None
+                        and cp8_r7.batch_publish(q,(k_fp4,k_sf),weights,ks,ke,compress_lens,
+                            requested_width,k_slots,page_indices[:num_tokens,:512],
+                            raw_indices[:num_tokens,:512] if raw_indices is not None else None,
+                            topk_transform_ragged_v2,dsv41_ragged_topk_postprocess,
+                            num_tokens,num_tokens,q_lens_cpu,unbanded=True)):
+                    return
+'''+anchor,1)
     return head+old+body+end+rest

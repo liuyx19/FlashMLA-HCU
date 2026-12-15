@@ -22,13 +22,39 @@ def library(name, symbol, ptrs, ints):
 
 
 def install():
+    if options.get("CP8_R8_STRIPE"):
+        import cp8_query
+        cp8_query.stripe=striped
     if options.get("CP8_R8_BANDS_MODE"):
         import cp8_r7
         import cp8_r8_bands
         cp8_r7.batch_publish = cp8_r8_bands.publish
 
 
+def striped(args):
+    if not active:
+        return False
+    import cp8_query
+    import cp8_r6
+    import torch
+    a,b,sa,sb,z,p,f,t=args[:8]
+    if torch.cuda.is_current_stream_capturing() or not 3072<=t<=4096:
+        return False
+    first=((t+255)//256)*128
+    for lo,hi in ((0,first),(first,t)):
+        r=slice(lo,hi)
+        n=hi-lo
+        cp8_r6.fast(cp8_query.expand,(((n+127)//128)*128,),
+                    (a[r],b,sa[r],sb,z[r],p[r],f,n,128,256,64,True,2,2),
+                    7,num_warps=8,num_stages=2)
+    hits.append("stripe_q")
+    return True
+
+
 def bind(layer):
+    if options.get("CP8_R8_SPARSE"):
+        import cp8_r8_sparse
+        cp8_r8_sparse.install()
     if options.get("CP8_R8_BCAST"):
         import cp8_r8_comm
         cp8_r8_comm.install()

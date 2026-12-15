@@ -55,3 +55,10 @@
 - [1429325](cp8-r8-joint.csv) 小行 CP8_R8_QA=joint、Q=hip、OB=joint。七例 39.983 → 36.967 ms，降 7.54%，四个 L24 降 5.65%。[1429327](cp8-r8-index.csv) INDEX=hip，四个 L24 降 1.46%，三个大行 L2 慢 0.34%，后续 INDEX=tail 限 T≤16。
 - [1429346](cp8-r8-wave.csv) 三种尺寸逐位通过，最长 8.932 → 12.639 ms，Q 跨 wave 重复加载增加。1429354 的 64 VGPR 配置出现非有限值。去除后 [1429359](cp8-r8-mask.csv) 共 15 组通过，84 VGPR 配置因严重溢出慢至 150 ms。[ISA](cp8-r8-isa-waves.csv) 480 和 568 字节私有段。pack_w 模式下每 lane 四个候选合并原子计数，最长由 8.932 → 8.718 ms，175 VGPR。
 - 筛选中的 job 1429363 BANDS_MODE=batch SCORE=raw_w MEDIUM=1，1429366 BANDS_MODE=batch SCORE=pack_w，1429381 QA=split Q=hip OB=joint，1429387 QA=joint Q=hip OB=joint INDEX=tail RMS=1，1429390 BCAST=1。各变量加前缀 CP8_R8_。八卡均用 experiments/cp8_fusion/r8/run.sh，单卡用同目录 bench.sbatch screen raw_w pack_w。
+
+### 单带、稀疏和跨层诊断
+
+- 大三例 [1429366](cp8-r8-pack.csv) 合并候选原子写入 BANDS_MODE=batch SCORE=pack_w，109.775 → 105.592 ms，降 3.81%，21/21 轮更快。[1429363](cp8-r8-mid.csv) 未命中，中等形状由 attention_c2_dense 处理。加入单带入口后 [1429413](cp8-r8-medium.csv) 65536 L2 降 2.52%，131072 L2 慢 1.52%。MEDIUM=32 只启用宽度 32768 的整块。
+- [1429381](cp8-r8-split.csv) Q、KV 连续分区 7 例降 6.49%，实际只有部分形状进入 split，不优于此前联合投影组合。[1429396](cp8-r8-sparse.csv) 单请求稀疏简化 SPARSE=1，五个 L24 降 2.66%，38/45，逐位一致。[1429390](cp8-r8-bcast.csv) CP 组直接广播无收益。
+- [1429399](cp8-r8-reuse.csv) 独立快照 L2 输出和 L3 输入，4 个请求 × 8 卡 × 2 版本 × 5 类索引及长度，320 个 SHA256 均一致，L3 未改写。只证明这些快照的元数据一致。不能跨层共用任意权重、KV 或假设 TTFT 收益。
+- 单卡合成 [1429404](cp8-r8-pipeline.csv) 与 [1429418](cp8-r8-pipe-repeat.csv)，[分段](cp8-r8-pipe-stages.csv)。固定 SWA 缓存和已量化输入，五段串行、主流前两段、主流前三段按 split_mode 0、1、2 区分。13 项中间及最终结果逐位相同。4096 拆两段单流快，2048 和 1024 不拆更快，真实 WqB 条带版 1429430。1429436 组合小行 QA=joint Q=hip OB=joint RMS=1 INDEX=tail SPARSE=1。

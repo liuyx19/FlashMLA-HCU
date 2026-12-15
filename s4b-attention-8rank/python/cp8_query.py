@@ -42,6 +42,9 @@ def enabled(t):
     return (cp8_fusion.variant in ("r2", "r2paired") or cp8_fusion.round3()) and 512 <= t <= 4096
 
 
+stripe = None
+
+
 def fused(a,b,sa,sb,positions,table,ops):
     global hits
     import cp8_fusion
@@ -59,7 +62,9 @@ def fused(a,b,sa,sb,positions,table,ops):
     grid = (triton.cdiv(t,bm)*(32768//bn),)
     args = (a,b,sa,sb,z,positions,torch.view_as_real(table),t,
             bm,bn,bk,True,2,0 if cp8_fusion.variant == "r2" else 2)
-    if cp8_r7.enabled and t >= 2048 and cp8_r7.projection("qb",args[:7],lambda: expand[grid](*args,num_warps=8,num_stages=2)):
+    if stripe is not None and t>=3072 and stripe(args):
+        pass
+    elif cp8_r7.enabled and t >= 2048 and cp8_r7.projection("qb",args[:7],lambda: expand[grid](*args,num_warps=8,num_stages=2)):
         pass
     elif cp8_r6.enabled and (not cp8_r6.final or t <= 1025):
         cp8_r6.fast(expand,grid,args,7,num_warps=8,num_stages=2)

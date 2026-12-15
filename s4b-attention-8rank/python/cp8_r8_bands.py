@@ -32,8 +32,9 @@ def screen(weights, tail, original):
 
 
 def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, post,
-            offset, step, counts):
-    medium = r8.options.get("CP8_R8_MEDIUM") and width in (32768,65536)
+            offset, step, counts, unbanded=False):
+    mid_mode = r8.options.get("CP8_R8_MEDIUM")
+    medium = (mid_mode=="32" and width==32768) or (mid_mode=="1" and width in (32768,65536))
     if not r8.active or (not medium and width not in (130000,131072,262144)):
         return False
     from r14_attention_m19_live import launcher, spans
@@ -97,7 +98,20 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         return False
     for (sl,inputs,out,status,_),(code,count) in zip(queue,info):
         if code:
-            cp8_compact.repair_rows(inputs,status[2:2+count],out,base.prefix_score,m19)
+            subset=status[2:2+count]
+            if unbanded:
+                qr,wr,low,high=[x.index_select(0,subset) for x in
+                                (inputs[0],inputs[3],inputs[4],inputs[5])]
+                dense=torch.empty((count,width),device=q.device,dtype=torch.float32)
+                rc=base.prefix_score(*[x.data_ptr() for x in (qr,k,sf,wr,low,high,dense)],
+                                     count,width,width,1,1,stream.cuda_stream)
+                if rc:
+                    raise RuntimeError(("single band repair",rc))
+                fixed=torch.empty((count,512),device=q.device,dtype=torch.int32)
+                native(dense,high,out_offsets=low,out_indices=fixed)
+                out.index_copy_(0,subset.long(),fixed)
+            else:
+                cp8_compact.repair_rows(inputs,subset,out,base.prefix_score,m19)
             r8.hits.append("ties_"+str(count))
         dst = pages[sl]
         logical = raw[sl] if raw is not None else None
@@ -116,7 +130,10 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                 if rc:
                     raise RuntimeError(("medium score",rc))
                 chosen=torch.empty_like(out)
-                select(native,dense,lengths[sl],inputs[4],chosen,False)
+                if unbanded:
+                    native(dense,lengths[sl],out_offsets=inputs[4],out_indices=chosen)
+                else:
+                    select(native,dense,lengths[sl],inputs[4],chosen,False)
                 post(dense,chosen,inputs[4],slots,ref,raw_ref,False)
                 ok=torch.equal(chosen.sort(1).values,out.sort(1).values)
             else:
