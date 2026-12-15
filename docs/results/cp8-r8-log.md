@@ -2,17 +2,17 @@
 
 ## 恢复索引
 
-2026-12-15 21 时 09 分。重要：E 的 restore 未显式声明 512 线程，日志有超上限警告，E 的保留缓存 1432872 只存 warmE。已执行 scontrol hold 1432876，清缓存需在 F 验证并固定后 scontrol release 1432876。1432880 原始 baseline 自动等清缓存。不要遗漏恢复。
+2026-12-15 21 时 21 分。F 的代码提交为 0200990，配方 RESTORE=twin，PROJECTIONS=v2。1433203 保留缓存，1432876 逐轮清缓存改为 afterany:1433203 并已经 release，1432880 原始基线 afterany:1432876。后两组只有作业名仍保留 E，实际从 F 的 recipe.sh 加载。三组复核完成前勿改动运行源码及库。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 1433111 修复单测已通过，1433116 检查 spread_twin、1433118 用 build/r8twin 真实五例。F 需同步 cp8_r8_bands.py，recipe.sh 使用 RESTORE=twin，libraries.sh 检查 spread_twin，新增验收检查。重新提交 warm 全量、独立显存和诊断。E 数组 RAW_IDS 为 1432906 1432907 1432908 1432973 1432981 1432982 1433077 1432872。
+3. 诊断串行 1433210 KV、1433214 独立显存、1433215 单独入口、1433217 分段。每组正式验收用 RAW_IDS 和对应 mode，输出名为 warm、clean、baseline，再运行 audit_pairs.py、release.py、stability.py。E 数据仅作历史筛选。
 
 ```bash
 git status -sb
-sacct -j 1432872,1432876,1432880,1432911,1432912,1432916,1432917,1432921,1433111,1433116,1433118 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmE.csv
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmE.csv
+sacct -j 1433203,1432876,1432880,1433210,1433214,1433215,1433217 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
 ```
 
@@ -387,3 +387,11 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - [1432921](cp8-r8-edgesE.csv) 的 [八个形状分段表](cp8-r8-breakdownE.csv) 单独归档。E 的 524288 L2 打分与选择由 36.022 降到 29.038 ms，带插桩的整链路由 50.913 降到 42.275 ms。后续 F 重测同组。
 - F 固定 RESTORE=twin，默认读取 libr8_spread_twin.so。保留 bound 作对照。更新 recipe、构建清单、测试及分支命中审计。
+
+### F 八卡独立验收
+
+- 0200990 作为正式计时源码，构建及测量参数同 E，切换 RESTORE=twin。1433203 重新测 warm，scontrol update JobId=1432876 Dependency=afterany:1433203 后 release。已检查两个等待原因均为 Dependency，1432880 等待 1432876。按提交时的同一目录动态加载 F 配方，核对三组 R8 配方和设备库摘要。
+- 1433210 六例 TRACE=kv，1433214 两版各自进程显存，1433215 六例单独 CP8_VARIANT=r8final，1433217 八例 EDGES=1，分别与 E 对应检查同参数。独立诊断队列串行，最多占用一个额外节点。
+
+- [1433210](cp8-r8-kvF.csv) F 和 R7 六个 L2 读写地址统计相同。4099、8193、16385 第 0 卡在槽 0 各写 2050、4097、8193 次。六例重映射及页面索引读取前 128 槽均为零。262147 未经过相同的写入口。
+- F 以外的独立实验 [1433270](cp8-r8-aos.csv)，build.sh aos_select pair24 pair36 pair36_tails pair56 pair56_tails，bench.sbatch spread live chunk body tight test=ref,pair,pair,ref。对每项候选用一次 int2 写回 FP32 原始比特和 INT32 列号。32 个点核对值、选择集合、修复和拒绝路径。五个普通形状各两次取均值后合计 76.918 → 76.850 ms，前两个慢。[反汇编](cp8-r8-isa-aos.csv) 规整块 177 → 180 VGPR，16 KiB LDS、128 条静态 MMAC、无溢出。写操作减少，分桶取值行距加倍。收益很小且不稳定，放弃该布局。首次反汇编检查将选择器误当作矩阵核，已按符号分类再核对。

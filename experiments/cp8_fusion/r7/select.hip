@@ -77,7 +77,11 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
         auto add=[&](unsigned v) {
 #else
         for (int j=t;j<len;j+=256) {
+#ifdef R8_AOS
+            unsigned v=key(values[2*(base+j)]);
+#else
             unsigned v=key(values[base+j]);
+#endif
 #endif
             if ((v&higher)==p) {
 #ifdef R8_BINS
@@ -148,13 +152,20 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
             unsigned idx=head+__popcll(mask&((1ull<<lane)-1));
 #else
     for (int j=t;j<len;j+=256) {
+#ifdef R8_AOS
+        int2 pair=reinterpret_cast<const int2*>(values)[base+j];
+        if (key(__int_as_float(pair.x))>=prefix) {
+#else
         if (key(values[base+j])>=prefix) {
+#endif
             unsigned idx=atomicAdd(&count,1u);
 #endif
             if (idx<512) {
 #ifdef R8_UNDO
                 int col=ids[base+j];
                 out[r*512+idx]=col<span ? (col&4095)*stride+(col>>12) : col;
+#elif defined(R8_AOS)
+                out[r*512+idx]=pair.y;
 #else
                 out[r*512+idx]=ids[base+j];
 #endif

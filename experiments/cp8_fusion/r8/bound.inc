@@ -111,8 +111,12 @@ void prefix_bound(const float *prefix, const int *ks, const int *ke, float *boun
         if (ordered(x)>=limit) {
             unsigned pos=atomicAdd(&count,1u);
             if (pos<cap) {
+#ifdef R8_AOS
+                reinterpret_cast<int2*>(values)[size_t(row)*cap+pos]=make_int2(__float_as_int(x),j);
+#else
                 values[size_t(row)*cap+pos]=x;
                 ids[size_t(row)*cap+pos]=j;
+#endif
             } else if (pos==cap) atomicOr(invalid,2);
         }
     }

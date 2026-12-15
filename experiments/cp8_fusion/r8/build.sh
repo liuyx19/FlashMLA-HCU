@@ -22,6 +22,14 @@ for item in "$@"; do
         finish) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1) ;;
         finish4) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1 -DR8_BINS=4) ;;
         resample) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4) ;;
+        aos_select) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_RESAMPLE=1 -DR8_BINS=4 -DR8_AOS=1) ;;
+        pair[0-9]*)
+            rank=${item:4}
+            src="$dir/chunk.hip"
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1
+                    -DR8_GUARD=1 "-DR8_RANK=${rank%_tails}" -DR8_AOS=1 -DR8_EMIT_8=1)
+            [[ "$rank" == 24 ]] && flags+=(-DR8_PREFIX_CTA=1)
+            [[ "$rank" == *_tails ]] && flags+=(-DR7_TAILS=1) ;;
         undo|hold4|hold8|hold12)
             src="experiments/cp8_fusion/r7/select.hip"
             flags=(-DR8_RESAMPLE=1 -DR8_BINS=4 -DR8_UNDO=1)

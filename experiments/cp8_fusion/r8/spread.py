@@ -97,6 +97,8 @@ def check(m,n,kind):
         cap=n if kind=="ties" else max(8192,n//16)
         if tight and kind!="ties":
             cap=max(4096,n//32)
+        paired=variants and variants[trial]=="pair"
+        chooser=function("build/libr8_aos_select.so","r7_track",5,2) if paired else select
         def issue(fn,values,ids,used,out,status,cap):
             if chunk and undo:
                 invoke(merged,[values,ids,used,out,status,ks,ke],[m,cap,stride])
@@ -107,8 +109,13 @@ def check(m,n,kind):
             return out,status,used,values,ids
         def run(audit=False):
             invoke(spread,[k,sf,k2,s2],[n,stride])
+            buffers=None
+            if paired:
+                pairs=torch.empty((m,cap,2),device=q.device,dtype=torch.float32)
+                buffers=(torch.empty((m,4096),device=q.device,dtype=torch.float32),
+                         pairs[:,:,0],pairs.view(torch.int32)[:,:,1])
             o,st,c,v,ix=cp8_compact.select(q,k2,s2,w,ks,ke,original,pack,split,order,4096,cap,
-                                          selector=select,repair=m19,defer=issue)
+                                          selector=chooser,repair=m19,defer=issue,buffers=buffers)
             code,repaired=st[:2].tolist()
             if replay and code==8 and 0<repaired<=32:
                 rows=st[2:2+repaired]

@@ -52,8 +52,13 @@ if (mask) {
         for (int j = 0; j < 8; ++j) {
             if (mask & (1u << j)) {
                 const int at = row * compact.capacity + base++;
+#ifdef R8_AOS
+                reinterpret_cast<int2*>(out)[at]=make_int2(
+                    __float_as_int(c_out[mu][j / 4][j % 4]),left+(j / 4)*64+(j % 4)*4);
+#else
                 out[at] = c_out[mu][j / 4][j % 4];
                 compact.ids[at] = left + (j / 4) * 64 + (j % 4) * 4;
+#endif
             }
         }
 #endif
