@@ -6,11 +6,11 @@
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 已归档各项独立诊断。追加消融 1433871 对应 lt，1433908 对应 ltgraph，均为 TEST=clean。用 ablate.py 收取并检查，后续根据结果决定是否再试。交付前按报告三组交叉核对、导出迭代、重采样、更新总表与恢复状态。
+3. 已归档各项独立诊断。用 ablate.py 收取 1433871 lt、1433908 ltgraph（均为 clean）及 1433994 postpone（warm）。交付前按报告三组交叉核对、导出迭代、重采样、更新总表与恢复状态。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433511,1433871,1433908 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -423,3 +423,8 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 对清缓存下的显存分配做追加消融。trial.sbatch 新增 TEST=clean，沿用 run.sh 的清缓存逻辑。1433871 使用 build/r8twin 的 F，ablate.sbatch lt off on，1433908 在独立副本 build/r8ltgraph 加 [ltgraph.patch](../../experiments/cp8_fusion/r8/ltgraph.patch)，ablate.sbatch ltgraph on off，均为 10/3 次预热、7 次测量。32768、130000、260000 L0 与 L3，131072、262144、524288 L2。图只绑定暂存地址，每轮重填输入、权重及两份尺度。
 
 - [1433511](cp8-r8-rowsF.csv) F 的六例短尾每例 4+24 轮。65539 L2 卡 6 误差非零 R7 11 次、F 5 次，最高均 0.02734375。262147 L2 卡 4 分别 13、9 次，最高均 0.017578125。每版 3136 次有效行观测，Q 和 KV 相对首轮变化均为零。7616 个补齐行观测的所选 KV 及输出变化从 1834 次降到零。
+
+### 延迟发布与跨层容量
+
+- 1433994 使用发布版 F 的独立副本 build/r8postpone，应用 [postpone.patch](../../experiments/cp8_fusion/r8/postpone.patch)。保留分配器缓存，首例预热 8 次，其余 3 次，每例计 7 次，ablate.sbatch postpone on off。将单请求 CSA Full 的状态检查、重算和发布推迟到后端第一次取索引之前，要求同一层、同一批次和同一流，forward 结束时核实无挂起的索引。两份缓冲仍在本次 forward 内使用。
+- 根据 1429399 的输出核对五字段总字节数。T=4096 每卡 18907136 字节，其中 Full 改写的物理和逻辑索引为 16777216 字节。复制消除仅为接口方案，未计入收益。

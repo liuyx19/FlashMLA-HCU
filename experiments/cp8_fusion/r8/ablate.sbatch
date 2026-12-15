@@ -31,6 +31,7 @@ case "$1" in
     wait) flag=CP8_R8_WAIT ;;
     drain) flag=CP8_R8_DRAIN ;;
     handoff) flag=CP8_R8_HANDOFF ;;
+    postpone) flag=CP8_R8_POSTPONE ;;
     chunk) flag=CP8_R8_CHUNK ;;
     earlier) flag=CP8_R8_CHUNK ;;
     body) flag=CP8_R8_BODY ;;
