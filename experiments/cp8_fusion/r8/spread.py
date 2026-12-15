@@ -12,6 +12,7 @@ replay="replay" in sys.argv
 grid="grid" in sys.argv
 chunk="chunk" in sys.argv
 part_kind="body" if "body" in sys.argv else "part"
+tight="tight" in sys.argv
 if replay:
     select=function("build/libr8_mark.so","r7_track",5,2)
     scatter=function("build/libr8_replay_tie.so","r8_tie",5,4)
@@ -43,6 +44,8 @@ def check(m,n,kind):
     assert torch.equal(raw,permutation.sort().values)
     if chunk:
         ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*4
+        if tight:
+            ranks=[56 if n<=65536 else 36 if n<=131072 else 24]*4
     elif grid:
         ranks=[64 if n<=65536 else 48 if n<=131072 else 32]*12
     else:
@@ -56,7 +59,8 @@ def check(m,n,kind):
         fn=function(f"build/libr8_{family}{rank}{suffix}.so","r8_checked",13,6)
         if chunk:
             cut=(0,8192,16384,32768)[trial]
-            part=function(f"build/libr8_{part_kind}{rank}{suffix}.so","r8_chunk",13,8)
+            kind_name="part" if tight and n<=65536 else part_kind
+            part=function(f"build/libr8_{kind_name}{rank}{suffix}.so","r8_chunk",13,8)
             order=int(n==262144)
         def pack(qp,kp,sp,wp,*args):
             wt=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w
@@ -67,6 +71,8 @@ def check(m,n,kind):
                 return rc or part(*packed,cut,n,args[-1])
             return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
         cap=n if kind=="ties" else max(8192,n//16)
+        if tight and kind!="ties":
+            cap=max(4096,n//32)
         def issue(fn,values,ids,used,out,status,cap):
             out.fill_(-1)
             invoke(fn,[values,ids,used,out,status],[m,cap])

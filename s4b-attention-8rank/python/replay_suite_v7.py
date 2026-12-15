@@ -197,9 +197,12 @@ try:
   if os.getenv('CP8_TAIL'):
    from cp8_r4 import Tail
    tail=Tail()
+   by_variant={v:Tail() for v in variants} if os.getenv('CP8_R8_SEPARATE')=='1' else {}
   for ordinal in range((args.warmup+args.repeats)*len(variants)):
    i,slot=divmod(ordinal,len(variants))
    label=variants[(slot+i)%len(variants)]
+   if tail is not None and by_variant:
+    tail=by_variant[label]
    fusion.variant='r2paired' if label=='r2control' else label
    cp8_r7.begin('r7' if label=='r8' else label)
    if r8_run:

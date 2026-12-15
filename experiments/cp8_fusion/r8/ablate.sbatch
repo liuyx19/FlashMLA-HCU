@@ -23,6 +23,7 @@ case "$1" in
     subset) flag=CP8_R8_SUBSET ;;
     wait) flag=CP8_R8_WAIT ;;
     chunk) flag=CP8_R8_CHUNK ;;
+    body) flag=CP8_R8_BODY ;;
     map) flag=CP8_R8_MAP ;;
     *) exit 2 ;;
 esac

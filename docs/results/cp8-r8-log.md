@@ -2,7 +2,7 @@
 
 ## 恢复索引
 
-2026-12-15 19 时 01 分（北京时间）。[候选 C 正式八卡](cp8-r8-warmC.csv) 的整体、长 Full、Reindexer 分别降 9.91%、11.27%、25.96%。[候选 B](cp8-r8-warmB.csv) 分别降 10.16%、9.01%、26.00%。隔离组合 1432229 在五个长 Full 单独筛选中降 14.02%。
+2026-12-15 19 时 24 分。候选 D 主源码自 1b6f1b1 开始，配方待确定是否默认启用完整前缀简化，候选 E 局部筛选中。候选 C 的[完整复算](cp8-r8-warmC.csv) 及[逐卡复核](cp8-r8-ranks-warmC.csv) 均已保存。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
@@ -10,7 +10,7 @@
 
 ```bash
 git status -sb
-sacct -j 1432266,1432280,1432284 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1432342,1432356,1432406,1432411 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -305,3 +305,11 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432266](cp8-r8-ab-cpg.csv) T16 三例对照，同节点开关小行 gather，11.673 → 11.389 ms，扣除相应 R7 差别净降 0.106 ms。保留原设备组、对称显存分配和重排。
 - [1432294](cp8-r8-subset.csv) 单卡 36 点在保留 LightOp ragged Top-K 的同时合并数据搬运，随机与同分均比较并列集合。1432299 是 build/r8actions 内 D 单独切 SUBSET 的三例消融。
 - D 在 C 上加入 READ=1、META=1、MAP=1、DELAY=extra、CHUNK=16384、REPAIR=1、WAIT=late 和 SUBSET=1。跨流产生的页表标注主流使用，避免提前回收。构建 checked_gather、part32、part48、part48_tails、part64、part64_tails、repair、subset。另以 body 编译族去掉完整前缀上的逐行边界分支，依旧在发布前验证有效区间。[指令](cp8-r8-isa-body.csv) 完整前缀 176 VGPR，尾块版 178，均零溢出，1432329 单卡 spread live chunk body。
+
+### 精简完整前缀与第二次诊断
+
+- [1432299](cp8-r8-ab-subset.csv) 开启原生重算辅助核，三例净改善 0.337 ms。65536 共有 55 次，全部与并列行一致。
+- [1432310](cp8-r8-tailD.csv) 两版共用第一次执行作为参考。32769 L3 的有效行有地址差异，但选中的 KV 内容没有差异。262147 L2 同一输入原生复跑，360 个真实行观测中 R7 与 D 分别 136 和 145 个不同。1432356 用 build/r8check，D 加 PAD、BODY、CPG，TRACE=tail SEPARATE=1，分别保留每版本第一次执行的参考，覆盖 9 个短尾。1432406 采用相同配置，TRACE=kv，6 个 L2。
+- [1432317](cp8-r8-edgesD.csv) EDGES=1 的 5 个 Full 和 130000 的 SWA、Reuse，共 511 组阶段统计。f11r2n15 的 R7 总耗时偏高，此轮只用于定位。
+- [1432329](cp8-r8-body.csv) body32、body48、body48_tails、body64、body64_tails。单卡 32 组，262144 列用 CHUNK=16384 从 30.264 到 29.833 ms。仅当宽度超过 65536、分散采样并启用分段时使用简化内核。1432342 在 build/r8body 用 D 加 CPG、PAD，开关 BODY，按 on off 顺序跑三个最大的 Full。
+- [1432389](cp8-r8-tight.csv) 单卡 spread live chunk body tight。build.sh live56 live56_tails part56 part56_tails live36 live36_tails body36 body36_tails live24 body24。将候选容量减半，前缀门槛排名改为 56、36、24。1432411 使用 build/r8body 加 tight.patch，SAMPLE=tight，BODY、CPG、PAD 均为 1。

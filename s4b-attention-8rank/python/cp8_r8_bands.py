@@ -14,7 +14,7 @@ def auxiliary(device):
     return torch.cuda.Stream(device=device)
 
 
-def screen(weights, tail, original, lengths, rank=None):
+def screen(weights, tail, original, lengths, rank=None, interior=False):
     kind = r8.options.get("CP8_R8_SCORE")
     if not kind:
         return original
@@ -29,7 +29,8 @@ def screen(weights, tail, original, lengths, rank=None):
     cut=int(r8.options.get("CP8_R8_CHUNK","0"))
     if cut and (rank in (48,64) or (rank==32 and not tail)) and kind.startswith("live"):
         from cp8_r8_prefetch import drain,pending
-        part=r8.library("part"+str(rank)+("_tails" if tail else ""),"r8_chunk",13,8)
+        family="body" if interior else "part"
+        part=r8.library(family+str(rank)+("_tails" if tail else ""),"r8_chunk",13,8)
     else:
         cut=0
     def packed(q,k,sf,w,*rest):
@@ -46,6 +47,8 @@ def screen(weights, tail, original, lengths, rank=None):
                     return rc
                 drain(later=r8.options.get("CP8_R8_WAIT")=="late")
                 r8.hits.append("chunk_"+str(cut))
+                if interior:
+                    r8.hits.append("prefix_cta")
                 return part(*args,cut,rest[-6],rest[-1])
             return api(q,k,sf,wt.data_ptr(),lengths.data_ptr(),*rest)
         return api(q,k,sf,wt.data_ptr(),*rest)
@@ -176,7 +179,8 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
             split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
         inputs = q[sl],k,sf,weights[sl],ks[sl],ke[sl]
         lens=lengths[sl]
-        filt = screen(inputs[3],tail,compact,lens,rank)
+        interior=(spread and width>65536 and r8.options.get("CP8_R8_BODY")=="1")
+        filt = screen(inputs[3],tail,compact,lens,rank,interior)
         first = 8192 if width==32768 else 16384
         cap = width//4 if width==32768 else width//8
         if rank:

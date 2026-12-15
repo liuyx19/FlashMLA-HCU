@@ -1,0 +1,14 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -30 +30 @@
+-    if cut and (rank in (48,64) or (rank==32 and not tail)) and kind.startswith("live"):
++    if cut and (rank in (36,48,56,64) or (rank in (24,32) and not tail)) and kind.startswith("live"):
+@@ -109 +109 @@
+-    if (sample in ("fine","safe","mild") and width>=61440 and bins
++    if (sample in ("fine","safe","mild","tight") and width>=61440 and bins
+@@ -112 +112 @@
+-        rank={"fine":(64,48,32),"safe":(128,96,64),"mild":(96,64,48)}[sample][
++        rank={"tight":(56,36,24),"fine":(64,48,32),"safe":(128,96,64),"mild":(96,64,48)}[sample][
+@@ -188,0 +189,2 @@
++            if sample=="tight":
++                cap=max(4096,width//32)
