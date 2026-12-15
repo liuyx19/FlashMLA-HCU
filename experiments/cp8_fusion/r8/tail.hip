@@ -4,6 +4,13 @@
 #include <stdint.h>
 using I2 = int __attribute__((ext_vector_type(2)));
 using I4 = int __attribute__((ext_vector_type(4)));
+#ifdef R8_OUTPUT_DESCRIPTOR
+struct OutputArgs {
+    const I2 *x,*w,*v;
+    const float *sx,*sw,*sv;
+    hip_bfloat16 *out;
+};
+#endif
 #ifdef R8_INDIRECT
 struct LiveWeights {
     const I2 *a,*b,*idx;
@@ -21,6 +28,16 @@ void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
              const I2* kw=nullptr,const float* ksw=nullptr,hip_bfloat16* kz=nullptr) {
     constexpr int Groups = K==4096 ? 8 : 1;
     const int lane = threadIdx.x%64, wave = threadIdx.x/64;
+#ifdef R8_OUTPUT_DESCRIPTOR
+    if (sw==nullptr) {
+        auto const* args=reinterpret_cast<const OutputArgs*>(w);
+        if constexpr (K==4096) {
+            x=args->x; w=args->w; sx=args->sx; sw=args->sw;
+        } else if constexpr (K==8192) {
+            w=args->v; sw=args->sv; out=args->out;
+        }
+    }
+#endif
 #ifdef R8_INDIRECT
     // Graph nodes use an address slot, overwritten on the launch stream.
     if (sw==nullptr) {

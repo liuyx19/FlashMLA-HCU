@@ -50,7 +50,8 @@ def verify(folders,rows,mode):
     assert len({r["r8_options"] for r in rows})==1
     trial=json.loads(rows[0]["r8_options"])
     assert trial.get("CP8_R8_TEST","warm")==mode
-    assert not {"CP8_R8_NORM_CHECK","CP8_R8_TRACE","CP8_R8_DEVICE"} & trial.keys()
+    assert not {"CP8_R8_NORM_CHECK","CP8_R8_TRACE","CP8_R8_DEVICE",
+                "CP8_R8_EDGES","CP8_R8_BANDS","CP8_R8_RANGE"} & trial.keys()
     versions=Counter()
     errors=Counter()
     counts=Counter()
@@ -70,7 +71,7 @@ def verify(folders,rows,mode):
                 assert len(seq) in (14,29)
                 for i,item in enumerate(seq):
                     assert i==item["iteration"] and item["warm"]==(i<len(seq)-9)
-                    assert not {"stages","tail"} & item.keys() and item["shape"][1]==5120
+                    assert not {"stages","tail","r8_edges"} & item.keys() and item["shape"][1]==5120
                     assert item["finite"] and item["variant"]==variant
                     counts["warm" if item["warm"] else "measured"]+=1
                     state=item.get("persistent_state")
@@ -98,7 +99,14 @@ def verify(folders,rows,mode):
         if k[0] in (0,24):
             assert max(r["base_real"],r["trial_real"],r["pair_real"])==0,k
         assert r["fallback_bands"]==0,k
-        assert not any("fallback" in h for h in json.loads(r["r8_paths"])),k
+        hit=json.loads(r["r8_paths"])
+        assert not any("fallback" in h for h in hit),k
+        if trial.get("CP8_R8_SAMPLE") and k[0]==2 and k[1] in (130000,131072,260000,262144,524288):
+            assert sum(n for name,n in hit.items() if name.startswith("sample_"))==72,(k,hit)
+        if trial.get("CP8_R8_LT") and r["rows"]>=int(trial["CP8_R8_LT"]):
+            assert hit.get("lt_qb")==72,(k,hit)
+        if trial.get("CP8_R8_STABLE")=="1" and k[0] in (2,3) and r["rows"]>=512:
+            assert hit.get("stable_csa")==72,(k,hit)
     assert sum(x["real_rows"] for x in rows)==852366
     assert sum(x["pad_rows"] for x in rows)==514
 

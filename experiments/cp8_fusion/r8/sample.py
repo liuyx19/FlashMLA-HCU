@@ -29,10 +29,14 @@ def trial(m,n,split,order,kind="normal"):
         cap=n if kind=="ties" else n//8
         if kind=="large" and rank<512:
             cap=max(n//16,8192)
-        lib="guard_w" if rank==512 else "rank"+str(rank)
+        tag="fast" if "emit" in sys.argv else "rank"
+        lib=("fast512" if tag=="fast" else "guard_w") if rank==512 else tag+str(rank)
+        if n%128 or m%32:
+            lib+="_tails"
         fn=function("build/libr8_"+lib+".so","r8_checked",13,6)
         def pack(qp,kp,sp,wp,*args):
-            wt=w.view(-1,32,32).transpose(1,2).contiguous()
+            tmp=torch.nn.functional.pad(w,(0,0,0,-len(w)%32)) if len(w)%32 else w
+            wt=tmp.view(-1,32,32).transpose(1,2).contiguous()
             return fn(qp,kp,sp,wt.data_ptr(),ke.data_ptr(),*args)
         def run(audit=False,hits=None):
             return cp8_compact.select(q,k,sf,w,ks,ke,original,pack,split,order,first,cap,
@@ -64,7 +68,11 @@ def trial(m,n,split,order,kind="normal"):
 
 if __name__=="__main__":
     torch.manual_seed(8701)
-    if sys.argv[1:]==["large"]:
+    if "tails" in sys.argv:
+        for m,n in ((3962,65000),(3828,130000),(4096,65536)):
+            trial(m,n,16,0,"large")
+        sys.exit()
+    if "large" in sys.argv:
         for n in (65536,131072,262144):
             trial(4096,n,16,0,"large")
         sys.exit()

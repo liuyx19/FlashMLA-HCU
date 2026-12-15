@@ -1,5 +1,6 @@
 """Compare CSA packing, ordering and repeatability with independent BF16 replay."""
 import ctypes as ct
+import sys
 import torch
 import cp8_r4
 from test_compact import measure
@@ -18,6 +19,11 @@ def check(m,n,ragged):
         idx[...,1::27]=n
         idx[...,2::27]=15
     lens=torch.randint(17,641,(m,),device="cuda",dtype=torch.int32) if ragged else None
+    if ragged and m<=16:
+        lens[0]=0
+        if m>1:
+            lens[1]=2
+            idx[1,0,1]=1
     mask=(idx>=0)&(idx<n)
     if lens is not None:
         mask&=torch.arange(640,device="cuda")<lens.view(-1,1,1)
@@ -71,6 +77,7 @@ def check(m,n,ragged):
 
 
 torch.manual_seed(8347)
-for t,n in ((512,16384),(1024,32769),(4096,262144)):
+shapes=((1,8192),(3,16384),(8,32769),(16,262144)) if "tail" in sys.argv else ((512,16384),(1024,32769),(4096,262144))
+for t,n in shapes:
     for ragged in (False,True):
         check(t,n,ragged)

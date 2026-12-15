@@ -167,3 +167,10 @@
 - 080a2a6 后，B 的 1430360 与 1430408 继续使用主目录的 Python 和原有动态库。试验目录 build/r8trial 中保留 s4b-attention-8rank/{python,src,chain_source} 副本，build 链接指向主目录的 build。4 个入口差异见 experiments/cp8_fusion/r8/trial.patch，在下一个提交的干净副本上使用 git apply --unidiff-zero。trial.sbatch 打印逐文件 SHA256，仅用于筛选。
 - 1430599 仅 CP8_R8_LT=1026，1430604 B 的分带、合并、guard_w、BINS=4 加 SAMPLE=mild，1430607 仅 STABLE=1，各 10/3 次预热、7 次计时。1430619 B 全组合 EDGES=1，10/4 次预热、4 次计时，读数用 edges.py JOB docs/results/cp8-r8-edges.csv，不参与正式配对。四项均为保留缓存。
 - 运行中和排队状态通过 sacct -j 1430360,1430408,1430599,1430604,1430607,1430619 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed。
+
+### 局部图复查和写回合并
+
+- [1430647](cp8-r8-back.csv) 小行 WoA、再量化和 WoB，4 组独立输入及输出两条流交叉使用，各形状比对 40 次。动态描述符图约 0.19 至 0.27 ms，原生联合调用 0.13 至 0.19 ms，继续原路径。[1430686](cp8-r8-stable-tail.csv) CSA 排序还覆盖 T=1、3、8、16 和有效长度为 0 或 1 的行，均与独立 BF16、M77 同序结果相符。
+- 1430661 省略 budget_bytes 暴露接口默认值问题，1430679 构造实验传入 128 行页与实际 64 行布局不符，设备报错。1430705 仅做元数据准备，验证 8 组页号、块号和有效长度。[1430725](cp8-r8-sparse-graph.csv) 修正后 sparse_graph.py run 8 组图均验证，含频繁变动的 KV、候选和 Q，刷新后收益不稳定。后续在主目录 CP8_R8_SPARSE 使用上游默认值并校验页长。
+- [1430714](cp8-r8-emit.csv) 4 种写回共 18 个点逐位正确。interioreight_w 把同一行八个候选合并申请，整块可跳过逐列边界判断，1024×262144 的 8.567 → 8.366 ms。[ISA](cp8-r8-isa-emit.csv) VGPR 177，LDS 16 KiB。
+- [1430743](cp8-r8-emitbig.csv) 4096×262144 八候选版 16384/512 与 4096/32 两种前缀同作业 32.505 → 30.674 ms，后一种容量减半，2 行重算。1430747 合成尾块漏掉正式路径的权重补齐，1430765 重试。正式验收新增拒绝诊断插桩和可选路径命中检查，已对 A 完整复核。
