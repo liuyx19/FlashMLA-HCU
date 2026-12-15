@@ -475,3 +475,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 1434519 使用独立目录 build/r8rejectg 在 8a5365f 后应用 [rejectg.patch](../../experiments/cp8_fusion/r8/rejectg.patch)。五个长 Full 各测 1+1 次。先保存本轮有效发布，填充无效索引，注入溢出标记并重新进入同一状态处理函数。要求原始稠密回退的物理与逻辑索引均和本轮正常值逐位相同。完全不使用其计时。
 
 - [1434492](cp8-r8-memoryG.csv) 11 例独立显存诊断通过，G 在 131072 Full 与 524288 Full 的总峰值为 3312.65 和 3394.30 MiB。最长形状工作区 487.16 MiB。相比 F 将 256 MiB 的主 Q 归回工作区。[1434493](cp8-r8-kvG.csv) 六例 12 行与 F 除作业号外完全一致，重映射和选中页均未触及前 128 槽。
+
+- 1434495 使用 edges.py 1434495 和 breakdown.py 1434495 分别保存 [G 轨迹](cp8-r8-edgesG.csv) 及[算子表](cp8-r8-breakdownG.csv)。最长 Full 的主机 Indexer 3.379 ms，消费端 Attention 主机区间 28.970 ms，GPU select 29.018 ms。等待已转移，分析以整链路计时为准。
