@@ -217,3 +217,10 @@
 - [1431073](cp8-r8-ab-swa.csv) 同节点 f13r4n11，同一轮作业内各自 R7 交替对照。提前 SWA 开关的两组候选耗时 140.786 → 136.888 ms，R7 也从 155.579 降到 152.274 ms，扣除 R7 漂移后五例收益合计 0.594 ms，保留在 C。
 - [1431437](cp8-r8-gather.csv) 单卡 gather.hip 连续页、乱序页和重复槽位、页长 64/128、槽位 INT32/INT64、越界标志注入，共 80 点。最长 INT64 双布局平均 0.263 → 0.071 ms。八卡 1431497 使用 c88c817 加 read.patch，C 的独立开关加 CP8_R8_STAGE=r8read CP8_R8_READ=1。
 - [1431478](cp8-r8-meta.csv) metadata.py 48 组，单请求查询为空、负页、非连续页表和有效段。1431508 使用 c88c817 加 meta.patch，C 加 CP8_R8_STAGE=r8meta CP8_R8_META=1。隔离重建在 build/r8NAME/s4b-attention-8rank 下复制同提交的 python、src、chain_source，build/r8NAME/build 软链指向 ..，补丁相对 build/r8NAME 用 patch -p1。测试期间正式主目录保持 C，1431404 八个分片等候。
+
+### 发射等待、C2 读页与 L24 入口
+
+- [1431165](cp8-r8-edgesC.csv) C，7 例 443 个嵌套时间序列，诊断每例 8 卡各 4 轮，字段见 edges.py。最长 Full 的选择部分占 29.50 ms，主机提交耗时 0.28 ms，get_low_ratio_index_k_fp4 在 6.29 ms 处占 0.30 ms，linear1280 在 8.09 ms 处。B 的 CPU 细分可参考 1428834 的 R7 记录，A6 含子调用约 1.50 ms，ensure_compressed 约 0.63 ms。数值为独立中位数，不能相加或当正式时延。
+- [1431279](cp8-r8-tiereal.csv) mild 配合并列重建，154.919 → 138.352 ms 降 10.69%，未表现出值得引入额外并列语义风险的增益。沿用原列序完整重算。
+- [1431328](cp8-r8-late.csv) 延后压缩 KV 启动，154.949 → 135.343 ms 降 12.65%。[1431497](cp8-r8-read-real.csv) FP4 双布局 152.858 → 136.045 ms 降 11.00%。两组长 Full 均全部命中，35/35 轮胜。
+- c88c817 加 route.patch 在 build/r8route，1431566，C 加 ROUTE=1。c88c817 加 joint.patch 在 build/r8joint，1431605，C 加 READ=1 META=1 DELAY=both。1431615 同节点消融，C 加 READ=1 META=1，DELAY=extra 对关闭，on off 顺序。变量均加 CP8_R8_ 前缀。

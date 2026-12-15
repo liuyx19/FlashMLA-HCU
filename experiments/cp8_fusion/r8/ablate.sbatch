@@ -14,6 +14,10 @@ case "$1" in
     lt) flag=CP8_R8_LT ;;
     emit) flag=CP8_R8_EMIT ;;
     tie) flag=CP8_R8_TIE ;;
+    delay) flag=CP8_R8_DELAY ;;
+    read) flag=CP8_R8_READ ;;
+    route) flag=CP8_R8_ROUTE ;;
+    meta) flag=CP8_R8_META ;;
     *) exit 2 ;;
 esac
 test -n "${!flag}"

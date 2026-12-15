@@ -1,0 +1,61 @@
+--- a/s4b-attention-8rank/python/replay_suite_v7.py
++++ b/s4b-attention-8rank/python/replay_suite_v7.py
+@@ -235,0 +236,3 @@
++     if os.getenv('CP8_R8_ROUTE')=='1':
++      import cp8_r8_route
++      cp8_r8_route.install(backend)
+--- /dev/null
++++ b/s4b-attention-8rank/python/cp8_r8_route.py
+@@ -0,0 +1,52 @@
++"""Bypass the unused dense path only for one small consumer."""
++import torch
++import cp8_r8 as r8
++import cp8_fusion
++
++
++def install(backend):
++    from sglang.srt.layers.attention import deepseek_v4_backend as mod
++    from sglang.srt.layers.attention.dsv4.prefill_sparse_lightop import (
++        prefill_paged_sparse_enabled,consume_prefill_candidate_sparse)
++    cls=type(backend)
++    old=cls._low_ratio_index_topk_dense
++    if getattr(old,"_r8_route",False):
++        return
++
++    def dispatch(self,layer,x,q_lora,pos,forward_batch,q_lens,q_lens_cpu):
++        def parent():
++            return old(self,layer,x,q_lora,pos,forward_batch,q_lens,q_lens_cpu)
++        idx=layer.indexer
++        if (not r8.active or idx is None or not idx.uses_candidates or idx.is_candidate_source
++                or not q_lens_cpu or len(q_lens_cpu)!=1 or not 1<=q_lens_cpu[0]<=16
++                or not mod._is_hcu or not prefill_paged_sparse_enabled()
++                or torch.cuda.is_current_stream_capturing()):
++            return parent()
++        n=q_lens_cpu[0]
++        seq=mod._as_int_list(forward_batch.seq_lens_cpu)
++        ratio=layer.compress_ratio
++        if not seq or len(seq)!=1 or seq[0]<ratio or not n<=len(pos):
++            return parent()
++        core=self.forward_metadata.core_metadata
++        pages=core.sparse_page_indices(ratio)
++        raw=core.sparse_raw_indices(ratio)
++        if not consume_prefill_candidate_sparse(
++            pool=self.token_to_kv_pool,indexer=idx,layer_id=layer.layer_id,
++            x=x[:n],q_lora=q_lora[:n],freqs_cis=layer.freqs_cis,positions=pos[:n],
++            req_to_token=self.req_to_token,request_pool_indices=forward_batch.req_pool_indices,
++            lc_per_request=[seq[0]//ratio],rows_per_request=q_lens_cpu,
++            candidate_metadata=self.forward_metadata.candidate_metadata,compress_ratio=ratio,
++            page_indices=pages,raw_indices=raw,budget_bytes=mod._TORCH_INDEXER_SCORE_BUDGET_BYTES):
++            return parent()
++        if cp8_fusion.audit:
++            saved=pages.clone(),raw.clone() if raw is not None else None
++            r8.active=False
++            try:
++                parent()
++            finally:
++                r8.active=True
++            if not torch.equal(pages,saved[0]) or (raw is not None and not torch.equal(raw,saved[1])):
++                raise ValueError("R8 sparse route index mismatch")
++        r8.hits.append("direct_sparse")
++    dispatch._r8_route=True
++    cls._low_ratio_index_topk_dense=dispatch
