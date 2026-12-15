@@ -43,9 +43,20 @@ def compare(folder, first):
                for a, z in zip(r['records'], row))
     allrows = [x for r, row in zip(ranks, rows) for x in r['records'] + row]
     extra = {}
-    if candidate == 'r7':
+    if candidate in ('r7','r8'):
         from collections import Counter
-        assert parent in ('baseline','r6final','r7control')
+        if candidate=='r8':
+            assert parent in ('baseline','r7')
+            assert all(rank['r8_options']==ranks[0]['r8_options'] for rank in ranks)
+            for rank in ranks:
+                for x,y in zip(rank['records'],rank['candidates']['r8']):
+                    assert x['slot']==x['iteration']%2 and y['slot']==1-x['slot']
+                    assert not x['r8_hits']
+            extra['r8_options']=json.dumps(ranks[0]['r8_options'],sort_keys=True)
+            extra['r8_paths']=json.dumps(Counter(tag for row in rows for x in row
+                                      if not x['warm'] for tag in x['r8_hits']),sort_keys=True)
+        else:
+            assert parent in ('baseline','r6final','r7control')
         assert not list(folder.glob('*.prof')), folder
         props=('flashmla_library_sha256','indexer_score_sha256','order_sha256',
                'r7_options','r7_libraries','pack_library_sha256')
@@ -65,7 +76,7 @@ def compare(folder, first):
                     assert ('persistent_state' in x)==(i in (0,len(records)-1))
                     assert x['gpu_event_ms']>0 and x['wall_ms']>0
                     assert x['shape']==rows[0][0]['shape']
-                    if x['variant']==parent and parent!='r7control':
+                    if x['variant']==parent and parent not in ('r7control','r7'):
                         assert not x['r7_hits']
                         if parent=='baseline':
                             assert not any(x[k] for k in (

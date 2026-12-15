@@ -153,7 +153,7 @@ pack_sha=hashlib.sha256(pack_library.read_bytes()).hexdigest() if pack_library.e
 order_sha={name:hashlib.sha256(path.read_bytes()).hexdigest()
            for name in ('csa','replay')
            if (path:=pack_library.with_name(f'libcp8_{name}.so')).exists()}
-if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack','r5','r5csa','r6','r6final','r7'}:
+if os.getenv("CP8_TUNE_MM") or set(os.getenv('CP8_PAIR', fusion.variant).split(',')) & {'r3','r3cp','r3q','r3final','r4','r4pipe','r4pack','r5','r5csa','r6','r6final','r7','r8'}:
  import cp8_tune
  cp8_tune.install()
 variants=os.getenv('CP8_PAIR',fusion.variant).split(',')
@@ -161,16 +161,23 @@ import cp8_r6
 if os.getenv('CP8_R6_TILES'):
  import cp8_r6_tiles
  cp8_r6_tiles.install()
-if os.getenv('CP8_R6_SCREEN') or {'r6','r6final','r7'}.intersection(variants):
+if os.getenv('CP8_R6_SCREEN') or {'r6','r6final','r7','r8'}.intersection(variants):
  cp8_r6.install()
 import cp8_r7
-if 'r7' in variants:
+r8_run='r8' in variants
+uses_r7='r7' in variants or r8_run
+if uses_r7:
  cp8_r7.install(scores,dg,plan["three"])
+if r8_run:
+ import cp8_r8
+ if variants not in (['r7','r8'],['baseline','r8'],['r8']):
+  parser.error('use r7,r8 or baseline,r8 for R8 pairs')
+ cp8_r8.install()
 if set(variants) & {'r3','r3cp','r3q'} and not os.getenv("CP8_REJECTED_DIAGNOSTIC"):
  parser.error("Discarded small WqA trials require CP8_REJECTED_DIAGNOSTIC=1. Use r3safe.")
 if 'r7control' in variants and (variants!=['r7control','r7'] or not os.getenv('CP8_R7_BAND')):
  parser.error('r7control is only for a paired R7 band experiment')
-if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5','r6final','r7control') or not args.warmup):
+if len(variants)>1 and (variants[0] not in ('baseline','bfwide','r2paired','r3','r3final','r4','r5','r6final','r7control','r7') or not args.warmup):
  parser.error('paired runs require baseline or bfwide first and at least one warm-up')
 try:
  default_warmup=args.warmup
@@ -186,9 +193,11 @@ try:
    i,slot=divmod(ordinal,len(variants))
    label=variants[(slot+i)%len(variants)]
    fusion.variant='r2paired' if label=='r2control' else label
-   cp8_r7.begin(label)
-   cp8_r6.enabled=label in ('r6','r6final','r7','r7control')
-   cp8_r6.final=label in ('r6final','r7','r7control')
+   cp8_r7.begin('r7' if label=='r8' else label)
+   if r8_run:
+    cp8_r8.begin(label)
+   cp8_r6.enabled=label in ('r6','r6final','r7','r7control','r8')
+   cp8_r6.final=label in ('r6final','r7','r7control','r8')
    cp8_r6.hits=[]
    round5=label in ('r5','r5csa') or cp8_r6.enabled
    cp8_r5.enabled=label=='r5' or cp8_r6.enabled
@@ -222,7 +231,7 @@ try:
    reference=torch.load(case/'expected.pt',map_location='cuda',weights_only=True)
    torch.cuda.synchronize();torch.distributed.barrier()
    start=torch.cuda.Event(enable_timing=True);end=torch.cuda.Event(enable_timing=True)
-   if 'r7' in variants:
+   if uses_r7:
     torch.cuda.reset_peak_memory_stats()
     live_before=torch.cuda.memory_allocated()
    flash_calls_before=source_flash_calls
@@ -247,7 +256,7 @@ try:
     else:
      result=attention_chain.run(state)
    end.record();torch.cuda.synchronize();wall_ms=(time.perf_counter()-wall)*1000
-   if 'r7' in variants:
+   if uses_r7:
     live_peak=torch.cuda.max_memory_allocated()
    if not isinstance(result,torch.Tensor):result=result.x
    delta=(result.float()-reference.float()).abs()
@@ -265,7 +274,9 @@ try:
    records[-1]['r6_hits']=cp8_r6.hits
    records[-1]['r7_hits']=cp8_r7.hits
    records[-1]['r7_workspace_bytes']=sum(x.numel()*x.element_size() for x in cp8_r7.workspace.values())
-   if 'r7' in variants:
+   if r8_run:
+    records[-1].update(r8_hits=cp8_r8.hits,slot=slot)
+   if uses_r7:
     records[-1].update(torch_peak_bytes=live_peak,torch_before_bytes=live_before)
    records[-1]['r6_tuned']=(cp8_r6.tuned or cp8_r6.final) and cp8_r6.enabled
    assert cp8_r4.prepared is None
@@ -321,6 +332,7 @@ try:
       flashmla_source_revision=plan['flashmla_r20']['source_revision'],
       indexer_score_sha256=plan['three']['hash']['score.so'],
       r7_libraries=cp8_r7.hashes, r7_options=cp8_r7.options,
+      **(cp8_r8.metadata() if r8_run else {}),
       chain_source=source_identity,chain_modules=model_modules),indent=2))
  torch.distributed.barrier()
 finally:
