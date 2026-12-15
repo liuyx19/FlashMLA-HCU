@@ -52,7 +52,7 @@ def install(layer):
 
 def hook_qa(cls,mode):
     prev = cls.forward
-    if getattr(prev,"_r8_qa",False):
+    if cls.__dict__.get("_r8_qa_installed",False):
         return
 
     def qa(self,x,*args,**kwargs):
@@ -70,7 +70,7 @@ def hook_qa(cls,mode):
         r8.hits.append("qa")
         return out,None
 
-    qa._r8_qa=True
+    cls._r8_qa_installed=True
     cls.forward=qa
 
 

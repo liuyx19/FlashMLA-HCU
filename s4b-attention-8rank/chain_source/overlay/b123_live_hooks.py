@@ -163,6 +163,32 @@ def model_transform(source):
                        '        if _rotated is True:\n'
                        '            return q.view(-1,64,512)\n')
     source=top+key+body+next_key+tail
+    import os
+    if os.getenv("CP8_R8_EARLY"):
+        start = '    def _forward_prepare(\n'
+        assert source.count(start)==1
+        init = '        x_linear = x_quant if x_quant is not None else x\n'
+        head,sep,part = source.partition(start)
+        section,boundary,tail = part.partition('\n    def ')
+        section = replace(section,init,init+'        _pending_q = None\n')
+        norm = ('            q_lora, q_for_wqb = self._normalize_q_lora(q_lora)\n'
+                '            if _is_hip and not _is_hcu:\n')
+        section = replace(section,norm,'''            q_lora, q_for_wqb = self._normalize_q_lora(q_lora)
+            if overlap_layer_split_prefetch and q_out is None:
+                from cp8_r8_early import start_query
+                _pending_q = start_query(self,q_for_wqb,positions,forward_batch)
+            if _is_hip and not _is_hcu:
+''')
+        call='            q = self._compute_q_b(q_for_wqb, positions, q_out)\n\n        return q, kv\n'
+        section=replace(section,call,'''            from b123_live_hooks import query_prepare as _b123_prepare_q
+            if _pending_q is None:
+                q = _b123_prepare_q(self,q_for_wqb,positions,q_out,forward_batch)
+            else:
+                q = _pending_q()
+
+        return q, kv
+''')
+        return head+sep+section+boundary+tail
     return replace(source,
                    '            q = self._compute_q_b(q_for_wqb, positions, q_out)\n\n        return q, kv\n',
                    '            from b123_live_hooks import query_prepare as _b123_prepare_q\n'

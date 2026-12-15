@@ -15,6 +15,9 @@ def install():
 
 
 def bind(layer):
+    if options.get("CP8_R8_INDEX"):
+        import cp8_r8_index
+        cp8_r8_index.install(layer)
     if options.get("CP8_R8_NORM_CHECK"):
         import cp8_r8_trace
         cp8_r8_trace.norm_check(type(layer))

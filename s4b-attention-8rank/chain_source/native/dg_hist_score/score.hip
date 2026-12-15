@@ -262,7 +262,9 @@ __device__ __forceinline__ void bf16_mmac_head_interleaved(
         for (int mu = 0; mu < 2; ++mu) a_reg[stage][mu] = ds_read_q_step(q_lds, mu, frag);
         const int previous = stage ^ 1;
         const int previous_frag = frag - 1;
+#ifndef R8_NO_PRIO
         asm volatile("s_setprio 1" ::: "memory");
+#endif
 #pragma unroll
         for (int half = 0; half < 2; ++half) {
 #pragma unroll
@@ -280,11 +282,19 @@ __device__ __forceinline__ void bf16_mmac_head_interleaved(
                 }
             }
         }
+#ifndef R8_NO_PRIO
         asm volatile("s_setprio 0" ::: "memory");
+#endif
+#if defined(R8_LATE)
+        if (frag == 2) after_first_frag();
+#else
         if (frag == 1) after_first_frag();
+#endif
     }
 
+#ifndef R8_NO_PRIO
     asm volatile("s_setprio 1" ::: "memory");
+#endif
 #pragma unroll
     for (int half = 0; half < 2; ++half) {
 #pragma unroll
@@ -299,7 +309,9 @@ __device__ __forceinline__ void bf16_mmac_head_interleaved(
             }
         }
     }
+#ifndef R8_NO_PRIO
     asm volatile("s_setprio 0" ::: "memory");
+#endif
 }
 
 // Paired epilogue: expose eight independent activation instructions before
@@ -591,6 +603,10 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
                 issue_w_head_soffset(next_w_raw, w_rsrc, w_row_offset, head + 1);
             }
             floatx4 c_head[MTiles][NTiles];
+#ifdef R8_NOW
+            bf16_mmac_head_interleaved(q_lds[stage], b_reg, c_head, zero_c, first_a, [] {});
+            accum_relu_paired(c_out, c_head, w0, w1);
+#else
             bf16_mmac_head_interleaved(q_lds[stage], b_reg, c_head, zero_c, first_a,
                                        [&] { accum_relu_paired(c_out, c_prev, w_prev0, w_prev1); });
 #pragma unroll
@@ -600,6 +616,7 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
                     c_prev[mu][nu] = c_head[mu][nu];
             w_prev0 = w0;
             w_prev1 = w1;
+#endif
             if constexpr (prefetch) {
                 asm volatile("s_waitcnt lgkmcnt(0)" ::: "memory");
                 detail::wait_vmcnt0_dep(next_w_raw);
@@ -682,7 +699,9 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
             compute_head(std::true_type{}, head, 0);
         compute_head(std::false_type{}, num_heads - 1, (num_heads - 1) & 1);
 #endif
+#ifndef R8_NOW
         accum_relu_paired(c_out, c_prev, w_prev0, w_prev1);
+#endif
 
         // The output has local columns, but K staging used absolute K tiles so
         // all 32 Q rows may safely share one K panel even when their ks differ.
@@ -695,15 +714,24 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
             const int end = ke[row];
 #pragma unroll
             for (int nu = 0; nu < NTiles; ++nu) {
+#if defined(R8_RAW) && defined(R7_COMPACT)
+                // Four values of the same row, with a stride of four in N.
+                const floatx4 scores = c_out[mu][nu];
+                const int abs_col = tile_n + (nu / (NTiles / 2)) * Tile32x128::KHalfN +
+                                    n_block + (nu % (NTiles / 2)) * 16 + lane / 16;
+                constexpr int col_step = 4;
+#else
                 const floatx4 scores = detail::pack_c_contig4(c_out[mu][nu], pack_plan);
                 const int abs_col = tile_n + (nu / (NTiles / 2)) * Tile32x128::KHalfN +
                                     n_block + (nu % (NTiles / 2)) * 16 + (lane / 16) * 4;
                 const int local_col = abs_col - start;
+                constexpr int col_step = 1;
+#endif
 #ifdef R7_COMPACT
                 const float bound = compact.limit[row];
                 #pragma unroll
                 for (int j=0; j<4; ++j) {
-                    const int col = abs_col+j;
+                    const int col = abs_col+j*col_step;
                     if (col>=start && col<end && col<num_k_tokens) {
                         float value = scores[j];
                         if (!isfinite(value)) atomicOr(compact.invalid, 1);
