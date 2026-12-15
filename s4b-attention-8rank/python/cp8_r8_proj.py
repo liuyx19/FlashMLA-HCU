@@ -48,6 +48,9 @@ def install(layer):
         hook_qa(type(layer.wqkv_a),qa)
     if ob:
         hook_ob(type(layer),ob)
+    if ob=="joint":
+        import cp8_r8_joint
+        cp8_r8_joint.install()
 
 
 def hook_qa(cls,mode):
@@ -61,8 +64,24 @@ def hook_qa(cls,mode):
                 or x.dtype!=torch.bfloat16 or not x.is_contiguous()
                 or not eligible(self,5120,1792)):
             return prev(self,x,*args,**kwargs)
-        a,sx = per_token_quant_int8(x)
-        out = small(a,self.weight.t(),sx,self.weight_scale,int(mode))
+        if mode=="joint" and not x.data_ptr()%8:
+            a=cp8_r7.empty("qa8",x.shape,x.device,torch.int8)
+            sx=cp8_r7.empty("qa8_s",(len(x),1),x.device,torch.float32)
+            out=x.new_empty((len(x),1792))
+            rc=r8.library("joint","r8_input",6,1)(
+                x.data_ptr(),a.data_ptr(),sx.data_ptr(),self.weight.data_ptr(),
+                self.weight_scale.data_ptr(),out.data_ptr(),len(x),torch.cuda.current_stream().cuda_stream)
+            if rc:
+                raise RuntimeError(("R8 native input",rc))
+            if cp8_fusion.audit:
+                ref_q,ref_s=per_token_quant_int8(x)
+                if not torch.equal(ref_q,a) or not torch.equal(ref_s.view(torch.int32),sx.view(torch.int32)):
+                    raise ValueError("joint WqA input quantization")
+        elif mode=="joint":
+            return prev(self,x)
+        else:
+            a,sx = per_token_quant_int8(x)
+            out = small(a,self.weight.t(),sx,self.weight_scale,int(mode))
         if cp8_fusion.audit:
             ref,bias = prev(self,x)
             if bias is not None or not torch.equal(out.view(torch.int16),ref.view(torch.int16)):
@@ -81,6 +100,15 @@ def hook_ob(cls,mode):
         return
 
     def output(self,o,defer_all_reduce=False):
+        if mode=="joint":
+            if r8.active and getattr(o,"_r8_owner",None)==id(self.wo_b):
+                if cp8_fusion.audit:
+                    ref=prev(self,o,defer_all_reduce)
+                    if not torch.equal(o._r8_out.view(torch.int16),ref.view(torch.int16)):
+                        raise ValueError(("joint WoB",len(o.quantized),int((o._r8_out!=ref).sum())))
+                r8.hits.append("joint_ob")
+                return o._r8_out
+            return prev(self,o,defer_all_reduce)
         if (not r8.active or not isinstance(o,FusedProjectionInput)
                 or self.attn_tp_size!=1 or defer_all_reduce or o.dtype!=torch.bfloat16
                 or o.quantized.ndim!=2 or o.quantized.shape[1]!=8192

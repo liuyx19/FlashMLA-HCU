@@ -14,11 +14,14 @@ for item in "$@"; do
     fi
     case "${item#dense_}" in
         tail) src="$dir/tail.hip"; flags=() ;;
+        joint) src="$dir/joint.hip"; flags=() ;;
         raw) flags+=(-DR8_RAW=1) ;;
         now) flags+=(-DR8_RAW=1 -DR8_NOW=1) ;;
         late) flags+=(-DR8_RAW=1 -DR8_LATE=1) ;;
         noprio) flags+=(-DR8_RAW=1 -DR8_NO_PRIO=1) ;;
         raw_w) flags+=(-DR8_RAW=1 -DR8_W=1) ;;
+        wave_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVE=1) ;;
+        raw_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR7_TAILS=1) ;;
         wide) [[ "$item" == dense_* ]] || exit 2; flags+=(-DR8_WIDE=1) ;;
         w) flags+=(-DR8_W=1) ;;
         qw) flags+=(-DR8_W=1 -DR8_Q=1) ;;

@@ -1,10 +1,24 @@
 """R8 opt-in experiments. All changes are disabled on the control path."""
 import os
+import ctypes
+import hashlib
+from functools import lru_cache
 
 options = {k: v for k, v in os.environ.items() if k.startswith("CP8_R8_")}
 active = False
 hits = []
 hashes = {}
+
+
+@lru_cache(None)
+def library(name, symbol, ptrs, ints):
+    import cp8_r7
+    path = cp8_r7.build / f"libr8_{name}.so"
+    hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    fn = getattr(ctypes.CDLL(str(path)), symbol)
+    fn.argtypes = [ctypes.c_void_p]*ptrs + [ctypes.c_int]*ints + [ctypes.c_void_p]
+    fn.restype = ctypes.c_int
+    return fn
 
 
 def install():

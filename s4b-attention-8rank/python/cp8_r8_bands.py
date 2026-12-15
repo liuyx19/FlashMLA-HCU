@@ -14,6 +14,23 @@ def auxiliary(device):
     return torch.cuda.Stream(device=device)
 
 
+def screen(weights, tail, original):
+    kind = r8.options.get("CP8_R8_SCORE")
+    if not kind:
+        return original
+    if kind not in ("raw_w",):
+        raise ValueError(kind)
+    api = r8.library(kind+("_tails" if tail else ""),"r7_compact",12,6)
+    def packed(q,k,sf,w,*rest):
+        wt=weights
+        if len(wt)%32:
+            wt=torch.nn.functional.pad(wt,(0,0,0,-len(wt)%32))
+        wt=wt.view(-1,32,32).transpose(1,2).contiguous()
+        r8.hits.append(kind)
+        return api(q,k,sf,wt.data_ptr(),*rest)
+    return packed
+
+
 def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, post,
             offset, step, counts):
     if not r8.active or width not in (130000,131072,262144):
@@ -64,7 +81,8 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         sl = slice(a,b)
         split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
         inputs = q[sl],k,sf,weights[sl],ks[sl],ke[sl]
-        out,status,event = cp8_compact.select(*inputs,base.prefix_score,compact,split,order,
+        filt = screen(inputs[3],tail,compact)
+        out,status,event = cp8_compact.select(*inputs,base.prefix_score,filt,split,order,
                               16384,width//8,selector=selector,lengths=lengths[sl],repair=m19,
                               defer=issue)
         queue.append((sl,inputs,out,status,event))

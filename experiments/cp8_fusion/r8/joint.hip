@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "tail.hip"
+#include "quant.hip"
+
+extern "C" int r8_output(const I2* x, const I2* w, const float* sx, const float* sw,
+                         const I2* v, const float* sv, hip_bfloat16* z,
+                         I2* q, float* s, hip_bfloat16* out, int m, hipStream_t stream) {
+    if (m<1 || m>16) return -1;
+    int rc=choose<4096,8192,false>(x,w,sx,sw,z,nullptr,nullptr,m,1,stream);
+    if (rc) return rc;
+    rc=r7_quant(reinterpret_cast<const uint16_t*>(z),reinterpret_cast<int8_t*>(q),
+                s,m,8192,stream);
+    if (rc) return rc;
+    return choose<8192,5120,false>(q,v,s,sv,out,nullptr,nullptr,m,1,stream);
+}
+
+extern "C" int r8_input(const uint16_t* x, I2* q, float* s, const I2* w, const float* sw,
+                        hip_bfloat16* out, int m, hipStream_t stream) {
+    if (m<1 || m>16) return -1;
+    int rc=r7_quant(x,reinterpret_cast<int8_t*>(q),s,m,5120,stream);
+    if (rc) return rc;
+    return choose<5120,1792,false>(q,w,s,sw,out,nullptr,nullptr,m,2,stream);
+}
+
+extern "C" int r8_index(const I2* x,const I2* w,const float* sx,const float* sw,
+                        hip_bfloat16* out,int m,hipStream_t stream) {
+    if (m<1 || m>16) return -1;
+    return choose<1280,4096,false>(x,w,sx,sw,out,nullptr,nullptr,m,1,stream);
+}

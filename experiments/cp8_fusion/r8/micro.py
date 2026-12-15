@@ -8,6 +8,8 @@ def convert(job, tag, mode):
     columns = {
         "LAYOUT": "T width layout unequal parent_ms core_ms total_ms",
         "TAIL": "T K N rotate cfg unequal old_hip_ms trial_ms",
+        "SCREEN": "T width kernel total_ms prefix_ms filter_ms select_ms status_ms",
+        "GRAPH": "T refresh eager_ms graph_ms",
     }[tag].split()
     records = []
     for line in Path(f"build/cp8-{job}.log").read_text().splitlines():
@@ -15,8 +17,9 @@ def convert(job, tag, mode):
         if row and row[0] == tag:
             assert len(row) == len(columns)+1, line
             records.append(row[1:])
-    assert len(records) in {"TAIL":(80,160),"LAYOUT":(4,12)}[tag]
-    print(job, len(records), "disagree", sum(int(row[columns.index("unequal")])!=0 for row in records))
+    assert len(records) in {"TAIL":(80,160),"LAYOUT":(4,12),"SCREEN":range(3,256),"GRAPH":(8,)}[tag]
+    print(job, len(records), "disagree", sum(int(row[columns.index("unequal")])!=0
+                                             for row in records if "unequal" in columns))
     with Path(f"docs/results/cp8-r8-{mode}.csv").open("w") as fp:
         writer=csv.writer(fp,lineterminator="\n")
         writer.writerow(["job",*columns])
@@ -26,7 +29,7 @@ def convert(job, tag, mode):
 if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("job")
-    p.add_argument("tag",choices=["LAYOUT","TAIL"])
+    p.add_argument("tag",choices=["LAYOUT","TAIL","SCREEN","GRAPH"])
     p.add_argument("mode")
     args=p.parse_args()
     convert(args.job,args.tag,args.mode)

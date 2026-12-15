@@ -48,6 +48,9 @@ def measure(run):
     return round(statistics.median(a.elapsed_time(b) for a,b in zip(events,events[1:])),6)
 
 
+joint_output = None
+
+
 def output(x, weight, angular, bucket, padded, replay):
     from r14_attention_m80_native import pack
     from sglang.kernels.ops.attention.dsv4 import fused_rope_inplace
@@ -84,6 +87,10 @@ def output(x, weight, angular, bucket, padded, replay):
         else:
             q,xs = prepared
         z = cp8_r7.empty("group",(t,8192),x.device,x.dtype)
+        if joint_output is not None and t<=16:
+            result=joint_output(q,w,xs,s,z,replay)
+            if result is not None:
+                return result
         import cp8_r6
         active = cp8_r6.enabled and (not cp8_r6.final or t <= 16 or 512 <= t <= 1025)
         tuned = active and (cp8_r6.tuned or cp8_r6.final) and 512 <= t <= 1025

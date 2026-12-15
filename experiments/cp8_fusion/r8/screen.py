@@ -24,7 +24,9 @@ def check(m,n,split,order,variants):
         def run(audit=False,marks=None,fn=compact,name=v):
             def filter_scores(qp,kp,sp,wp,*args):
                 wt = w.view(-1,32,32).transpose(1,2).contiguous() if name.endswith("_w") else w
-                return fn(qp,kp,sp,wt.data_ptr(),*args)
+                qt = (q.view(-1,2,16,32,4,4,8).permute(0,3,4,1,5,2,6).contiguous()
+                      if name=="wave_w" else q)
+                return fn(qt.data_ptr(),kp,sp,wt.data_ptr(),*args)
             return cp8_compact.select(q,k,sf,w,start,end,original,filter_scores,split,order,
                     16384,n//8,diagnostic=audit,marks=marks,selector=select,repair=m19)
         out,status,cnt,val,ids,limit=run(True)

@@ -546,6 +546,60 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
 #else
             lane, num_heads, 0, valid_m);
 #endif
+#if defined(R8_WAVE)
+        // Input order [Mt,H,K32,M16,K8,row,8]. Waves issue their own Q
+        // reads without per-head inter-wave dependencies or LDS writes.
+        auto load = [&](uint32x4_t (&reg)[8], int h) {
+            auto ptr = reinterpret_cast<const uint32x4_t*>(q) +
+                       (tile_m*32*128)/8 + h*512 + lane;
+#pragma unroll
+            for (int i=0;i<8;++i) reg[i]=ptr[i*64];
+        };
+        uint32x4_t reg[8];
+        load(reg,0);
+        const float *row_weight=weights+tile_m*32+(lane&15);
+        float wa=row_weight[0],wb=row_weight[16];
+        floatx4 prev[2][2]={};
+        float wp0=0,wp1=0;
+#pragma unroll 1
+        for (int h=0;h<32;++h) {
+            uint32x4_t next[8];
+            float w0=wa, w1=wb;
+            if (h<31) {
+                load(next,h+1);
+                wa=row_weight[(h+1)*32];
+                wb=row_weight[(h+1)*32+16];
+            }
+            floatx4 dot[2][2];
+#pragma unroll
+            for (int f=0;f<4;f++) {
+#pragma unroll
+                for (int half=0;half<2;half++) {
+#pragma unroll
+                    for (int n=0;n<2;n++) {
+                        auto bv=b_reg[f*2+n];
+                        uint32_t b[2]={bv[2*half],bv[2*half+1]};
+#pragma unroll
+                        for (int r=0;r<2;r++) {
+                            auto av=reg[2*f+r];
+                            uint32_t a[2]={av[2*half],av[2*half+1]};
+                            dot[r][n]=mmac_bf16_inline(a,b,(f|half)?dot[r][n]:zero_c);
+                        }
+                    }
+                }
+                if (f==0) accum_relu_paired(c_out,prev,wp0,wp1);
+            }
+            wp0=w0;
+            wp1=w1;
+#pragma unroll
+            for (int i=0;i<4;i++) prev[i/2][i%2]=dot[i/2][i%2];
+            if (h<31) {
+#pragma unroll
+                for (int i=0;i<8;++i) reg[i]=next[i];
+            }
+        }
+        accum_relu_paired(c_out,prev,wp0,wp1);
+#else
         // Prime head 0 before the loop. After each head's weight is unpacked,
         // issue the next head's Q and W before the current head's MMAC. The LDS
         // stages are disjoint; wait for current Q reads and pending VMEM writes
@@ -701,6 +755,7 @@ __global__ __launch_bounds__(Tile32x128::N * 2, 1) void bf16_fp4_persistent128_q
 #endif
 #ifndef R8_NOW
         accum_relu_paired(c_out, c_prev, w_prev0, w_prev1);
+#endif
 #endif
 
         // The output has local columns, but K staging used absolute K tiles so
