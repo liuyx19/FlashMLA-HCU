@@ -2,17 +2,17 @@
 
 ## 恢复索引
 
-2026-12-15 19 时 43 分。候选 D 主源码固定于 b31d3c6，正式八卡保留缓存数组 1432420 运行中。完成前不得修改所用源码、库和配方。候选 E 的局部试验放在独立副本。
+2026-12-15 20 时 02 分。候选 D 主源码固定于 b31d3c6。D 的保留缓存正式八卡数组 1432420 已验证，当前在独立副本筛查 E。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. C 数组 1431404 已通过 accept.py 与逐卡复算，RAW_IDS 为 1432101 1432102 1432103 1432158 1432165 1432166 1432227 1431404。当前做短尾诊断和长 Full 的行重算优化。还需锁定配方、三组正式配对、异常复查、分项报告以及集成建议。
+3. D 的 RAW_IDS 为 1432422 1432423 1432424 1432478 1432497 1432498 1432548 1432420。当前复查 65539 短尾及长 Full 分段。还需锁定最终配方、三组正式配对、异常复查、分项报告以及集成建议。
 
 ```bash
 git status -sb
-sacct -j 1432420,1432462,1432473,1432491,1432513 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmC.csv
-python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmC.csv
+sacct -j 1432420,1432558,1432581,1432593 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmD.csv
+python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmD.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
 ```
 
@@ -329,3 +329,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432491](cp8-r8-ab-widecp.csv) 在 D 打开 WIDE_CP，三例收益方向不一。1432558 改用 D 加 tight.patch 和 widecp.patch，五个长 Full，按 on off 顺序复查。1432593 使用 spread live chunk body tight splits，单独扫描两次提交的 Query 切分与顺序。补编 part24 便于单独关掉 BODY。
 - [1432513](cp8-r8-mapcheck.csv) 在五个长 Full 的 40 组卡与长度组合上观测到逻辑列号等于 Extra 映射结果。[1432537](cp8-r8-fold.csv) 编译 fold，72 点检查整段槽号、页号边界和唯一性。GPU 端先写状态，再并入已有的 Top-K 回读，满足时复用本次逻辑列号和顺序映射，否则走原页映射。
 - [1432552](cp8-r8-fold-real.csv) 在 D 加 tight.patch 和 fold.patch、SAMPLE=tight、FOLD=1。五例 154.689 → 132.318 ms，降 14.46%，35/35。逐查询和整页映射均命中 280 次。1432581 在相同副本按 off on 单独切换 FOLD。
+
+### 候选 D 全量结果
+
+- [1432420 保留缓存](cp8-r8-warmD.csv)。八片 1432422 1432423 1432424 1432478 1432497 1432498 1432548 1432420。64 例 562.419 → 496.900 ms，降 11.65%，63/64、547/576。唯一慢例 16384 L0 增 0.00544 ms。L2 长 154.881 → 133.134 ms，降 14.04%，L24 87.230 → 63.258 ms，降 27.48%。
+- accept.py --verify 复算一致。512 份[逐卡表](cp8-r8-ranks-warmD.csv)，9216 次计时、7040 次预热与 2048 条状态，退回数 0。R7 和 D 各有 4 条 KV 差异，在 4099 与 8193 L2 的 rank 0 第 0 页。最大有效行误差为 0.05078125 和 0.046875。65539 L2 rank 7 与 L3 rank 0 正式轮各有一处 R7 相对快照的最大差为零而 D 非零，前者计入预热两边相同，需结合单独复查。
+- [1432593](cp8-r8-splits.csv) 单卡 100 点与原完整分数、选择集合对照。打分第一段单独从 16 拆分升为 32，5 个宽度均有小收益。第二段在宽度大于 65536 时尝试 12，较短保持 16。最大宽度基准 30.149 ms，第二段用 12 为 30.062 ms。
