@@ -15,7 +15,11 @@ for name in "${!CP8_@}"; do
         *) unset "$name" ;;
     esac
 done
-source experiments/cp8_fusion/r7/recipe.sh
+if [[ ${CP8_R8_RELEASE:-0} == 1 ]]; then
+    source experiments/cp8_fusion/r8/recipe.sh
+else
+    source experiments/cp8_fusion/r7/recipe.sh
+fi
 case "${CP8_R8_TEST:-warm}" in
     warm) export CP8_PAIR=r7,r8 CP8_R7_KEEP_CACHE=1 ;;
     clean) export CP8_PAIR=r7,r8 ;;

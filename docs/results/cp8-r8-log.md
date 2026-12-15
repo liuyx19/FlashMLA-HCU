@@ -135,3 +135,9 @@
 - 1429906，分片原始编号 1430115 1430127 1430165 1430176 1430197 1430236 1430250 1429906。运行 python3 experiments/cp8_fusion/r8/accept.py 后接这些编号和 --mode warm --verify docs/results/cp8-r8-warmA.csv 可复核。[64 例](cp8-r8-warmA.csv) 558.928 → 509.842 ms，降 8.78%，58/64、527/576。L0、L2、L3、L24 分别降 7.28、6.35、5.65、22.12%。五个长 Full 155.299 → 142.379，降 8.32%，45/45。
 - 512 份记录使用相同链路哈希 b8e6f524e311347443804c814c4134c39b6d6ba2d882d439860b19f73de81af4。9216 条逐卡测量、7040 预热、2048 次状态检查，4099 和 8193 L2 的 rank0 状态失败 4/4。有效行测量峰值两侧 0.05078125，补齐峰值 2.78125 和 3.890625。更正 1430127 的 4.75 只在预热，另一次 1429716 的 4.75 在测量也出现。
 - [1430283](cp8-r8-mmac.csv) 24 组候选分值和集合正确，六种内建指令版均未胜原调度。下一版对照保持同一测试设置，候选开关 SCORE=guard_w、BINS=4、FAST=both、FRONT=graph、FRONT_LOCAL=1。
+
+### 非 CP 局部图与第二组合 B
+
+- 修正单行参照别名后，[1430281](cp8-r8-front-local.csv) 所有命中 CP 和非 CP 图。7 例 39.720 → 31.481 ms，63/63。L24 四例降 24.44%。四种 T 都验证了 QKV、归一化、量化、主 Q 及可选 Indexer Q。262147 L2 峰值未超过两边的 2.78125。短尾消融 1429777、1429716、1430237、1430254、1430264、1430274、1430261、1430310、1430205 顺序见 [padding](cp8-r8-padding.csv)。
+- B 使用 experiments/cp8_fusion/r8/recipe.sh。相对 A 改 guard_w、BINS=4、FAST=both、FRONT=graph、FRONT_LOCAL=1。单独入口 CP8_VARIANT=r8final，默认保留缓存，清缓存加 CP8_CLEAR_CACHE=1。配对入口 CP8_R8_RELEASE=1 配 CP8_R8_TEST=warm、clean、baseline。
+- [1430331](cp8-r8-trial-timeline.csv) 单卡插桩在同步上严重偏斜，[最长 Full 仅一次 8 字节 DtoH](cp8-r8-trial-cost.csv)。不能把诊断通信时长用于比较。1430357、1430358 改为八卡同步后各自采样。1430329 九例大行组合，1430339 分段事件。

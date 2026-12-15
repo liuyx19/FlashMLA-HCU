@@ -2,12 +2,12 @@
 import argparse
 import collections
 import csv
-import json
+from trace_cost import capture
 from pathlib import Path
 
 
 def summarize(p):
-    data = json.loads(p.read_bytes())["traceEvents"]
+    data = capture(p)
     ops = sorted((a for a in data if a.get("cat") in {"kernel","gpu_memcpy","gpu_memset"}
                   and a.get("ph")=="X"),key=lambda x:x["ts"])
     rows=[]

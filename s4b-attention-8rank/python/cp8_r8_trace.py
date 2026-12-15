@@ -34,13 +34,25 @@ def bands():
 
 
 def device_profile(run, state, out, case, rank):
-    if rank:
+    import os
+    aligned=os.getenv("CP8_R8_ALIGN")=="1"
+    if rank and not aligned:
         return run(state)
     from torch.profiler import profile, ProfilerActivity
+    if aligned:
+        out=out/f"rank{rank}"
+        out.mkdir(exist_ok=True)
     path = out / (case.replace("/", "-") + ".trace.json")
     with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as trace:
-        result = run(state)
-        torch.cuda.synchronize()
+        if aligned:
+            torch.distributed.barrier()
+            torch.cuda.synchronize()
+            with torch.autograd.profiler.record_function("r8_measured"):
+                result=run(state)
+                torch.cuda.synchronize()
+        else:
+            result = run(state)
+            torch.cuda.synchronize()
     trace.export_chrome_trace(str(path))
     return result
 

@@ -15,8 +15,17 @@ def union(ops):
     return total
 
 
-def trace(p):
+def capture(p):
     events=[x for x in json.loads(p.read_bytes())["traceEvents"] if x.get("ph")=="X"]
+    if p.parent.name.startswith("rank"):
+        region,=[e for e in events if e.get("name")=="r8_measured"]
+        lo,hi=region["ts"],region["ts"]+region["dur"]
+        events=[x for x in events if lo<=x["ts"]<=hi]
+    return events
+
+
+def trace(p):
+    events=capture(p)
     ops=[x for x in events if x.get("cat") in {"kernel","gpu_memcpy","gpu_memset"}]
     assert ops
     runtime=[x for x in events if x.get("cat")=="cuda_runtime"]

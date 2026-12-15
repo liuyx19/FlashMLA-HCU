@@ -1,0 +1,11 @@
+case,kernel,us,stream,dtype,in_bytes,out_bytes,group
+length-32768-v6-layer0,ncclDevKernel_AllReduce_Tree_LL_Sum_i32(ncclDevKernelArgsStorage<1024ul>),24.159,0,,,,
+length-32768-v6-layer0,ncclDevKernel_AllGather_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),338841.781,306,Byte,2396160,19169280,8
+length-32768-v6-layer3,ncclDevKernel_AllGather_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),403579.346,374,Byte,2396160,19169280,8
+length-524288-v6-layer2,ncclDevKernel_AllGather_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),307.519,0,BFloat16,4194304,33554432,8
+length-524288-v6-layer2,ncclDevKernel_AllGather_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),181.599,0,Float,8388608,8388608,8
+length-524288-v6-layer2,ncclDevKernel_AllGather_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),187.999,0,BFloat16,2101248,16809984,8
+length-524288-v6-layer2,ncclDevKernel_Broadcast_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),54218.857,369,,,,
+length-524288-v6-layer2,ncclDevKernel_Broadcast_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),37854.705,370,,,,
+length-524288-v6-layer24,ncclDevKernel_AllGather_Ring_LL_Sum_i8(ncclDevKernelArgsStorage<1024ul>),38.559,0,BFloat16,16384,131072,8
+length-524288-v6-layer24,ncclDevKernel_Broadcast_Ring_Simple_Sum_i8(ncclDevKernelArgsStorage<1024ul>),3452.957,379,,,,
