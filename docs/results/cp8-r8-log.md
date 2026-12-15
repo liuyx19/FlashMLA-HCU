@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 17 时 38 分（北京时间）。完整可复算的候选 B 见 [64 例](cp8-r8-warmB.csv)，保留缓存的整体、长 Full、Reindexer 分别降低 10.16%、9.01%、26.00%。当前主源码候选 C 固定于 c88c817，正式八卡数组 1431404 正在排队。作业从主源码读取配方及库，数组完成前只在 build 下的独立目录做新试验。不能重编覆盖在用库。
+2026-12-15 18 时 14 分（北京时间）。完整可复算的候选 B 见 [64 例](cp8-r8-warmB.csv)，保留缓存的整体、长 Full、Reindexer 分别降低 10.16%、9.01%、26.00%。当前主源码候选 C 固定于 c88c817，正式八卡数组 1431404 正在排队。作业从主源码读取配方及库，数组完成前只在 build 下的独立目录做新试验。不能重编覆盖在用库。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 筛选目录的配方、补丁和数据见下文。1431615 同节点消融在 build/r8joint，1431661 在 build/r8page，1431709 在 build/r8proj，基于 page.patch 再加 proj.patch、CP8_R8_GATE=1 提前计算压缩器的 FP32 投影。最终还需两组清缓存配对、异常复查、分项报告以及集成建议。
+3. 筛选目录的配方、补丁和数据见下文。1431615 同节点消融在 build/r8joint，1431763、1431788、1431942、1432023 在 build 下的 r8single、r8deq、r8chunk、r8union。最终还需锁定配方、两组清缓存配对、异常复查、分项报告以及集成建议。
 
 ```bash
 git status -sb
-sacct -j 1431404,1431615,1431661,1431709 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1431404,1431615,1431763,1431788,1431932,1431942,1432022,1432023 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warmC.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -259,3 +259,9 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1431165 细分](cp8-r8-breakdown.csv) 由 breakdown.py 生成。524288 的 Indexer 区间 40.424 → 33.696 ms，Attention 调用区间 2.852 → 3.531 ms，其中 FlashMLA 区间 2.190 → 2.164 ms。各段包含各自的异步等待，不能直接相加或把跨流等待归因给计算核。
 - 1431860 与 1431900 的两轮校准均只测到 256 MiB 写入，读量接近零，丢弃全组计数。1431932 用已通过 A 和 B 校准的 a02r1n12 重新测试 counters C。
 - [1431927](cp8-r8-chunk.csv) 单卡 spread live chunk，32 组。与整段对照的拒绝标志、修复行数和候选极值一致，有效分值逐位相同，选中集合与原始稠密打分一致。加入 part64 part64_tails part48 part48_tails part32 构建项。1431942 在 page.patch 上增加 chunk.patch，build/r8chunk，开启 READ、META、MAP、DELAY=extra、CHUNK=16384，在打分的中间提交备用页广播。
+
+### 提前解量化和非法索引保护
+
+- 1428834 的 cProfile 显示 SWA 实际使用 dequantize_k_cache_paged_hcu。1431788 仍处于 PENDING 时已修改 deq.patch，改在原 backend 的 dequantize_k_cache_paged 入口消费。按相同布局和页长运行，核验张量和状态。
+- [1431981](cp8-r8-union.csv) 单卡 union，5 个宽度、连续与乱序页、两种 FP8 编码、3 种有效比例，60 组对应的 BF16 值逐位一致。宽度 262144、乱序页时，整区约 0.77 ms，按需 0.06 至 0.48 ms。1432023 在 page.patch 加 union.patch，build/r8union，C 加 READ、META、MAP、UNION 各为 1，使用额外计算换重叠，必须核验 extra_early 与 extra_consume。
+- 原预取 gather.hip 的有效槽位契约为 [0, page_size × pages)。越界分支现在将两个副本的值与尺度都置零并上报错误。保留之前作业使用的 libr8_gather.so，修订版编译为 checked_gather，单卡 gather checked 作业 1432022。

@@ -1,10 +1,12 @@
 """Compare fused paged load and sampling with Lightop plus a transpose."""
 import torch
+import sys
 from lightop import dsv41_gather_index_k_fp4
 from smoke import function,invoke
 from test_compact import measure
 
-gather=function("build/libr8_gather.so","r8_gather",7,5)
+checked="checked" in sys.argv
+gather=function("build/libr8_"+("checked_" if checked else "")+"gather.so","r8_gather",7,5)
 spread=function("build/libr8_spread.so","r8_spread",4,2)
 
 
@@ -15,6 +17,9 @@ def check(n,page,order):
     if order:
         slots=torch.randperm(count,device="cuda")[slots//page]*page+slots%page
         slots[-5:]=slots[7:12]
+    if checked:
+        cache=torch.cat((cache[:1],cache),0)[1:]
+        slots=torch.cat((slots[:3],slots))[3:]
     stride=(n-16384)//4096
     dense,exps=dsv41_gather_index_k_fp4(cache,slots,page)
     x,s=map(torch.empty_like,(dense,exps))
@@ -43,6 +48,13 @@ def check(n,page,order):
             ids[-1]=count*page
             trial()
             assert error.item()==1
+            if checked:
+                # Original slot 5 is mapped to row 5 * 4096 for these steps.
+                assert not y[5*4096].any() and not y[-1].any()
+                assert t[5*4096]==0 and t[-1]==0
+                if both:
+                    assert not a[5].any() and not a[-1].any()
+                    assert b[5]==0 and b[-1]==0
             ids=slots.to(ids.dtype)
 
 

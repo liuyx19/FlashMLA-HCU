@@ -15,6 +15,10 @@ __global__ void read_rows(const uint4* pages,const Index* map,uint4* key,int* sc
         if (!(i&3)) atomicOr(bad,1);
         key[i]={};
         if (!(i&3)) scales[j]=0;
+        if constexpr (both) {
+            dense[orig*4+(i&3)]={};
+            if (!(i&3)) exps[orig]=0;
+        }
         return;
     }
     int page=slot/size, row=slot%size;
@@ -34,7 +38,9 @@ extern "C" int r8_gather(const uint4* pages,const void* map,uint4* key,int* scal
                          int bytes,hipStream_t stream) {
     if (n<=0 || n>262144 || step<0 || step>n/4096 || (size!=64 && size!=128)
         || count<=0 || count>INT32_MAX/size || (bytes!=4 && bytes!=8) || !bad
-        || bool(dense)!=bool(exps) || ((uintptr_t(key)|uintptr_t(pages)|uintptr_t(dense))&15)) return -1;
+        || !pages || !map || !key || !scales || bool(dense)!=bool(exps)
+        || ((uintptr_t(key)|uintptr_t(pages)|uintptr_t(dense))&15)
+        || (uintptr_t(map)&(bytes-1)) || ((uintptr_t(scales)|uintptr_t(bad)|uintptr_t(exps))&3)) return -1;
     #define GO(T,B) read_rows<T,B><<<(4*n+255)/256,256,0,stream>>>(pages,static_cast<const T*>(map),\
                                key,scales,dense,exps,bad,n,step,size,count)
     if (bytes==4) { if (dense) { GO(int,true); } else { GO(int,false); } }

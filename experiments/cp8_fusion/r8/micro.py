@@ -7,6 +7,7 @@ import csv
 def convert(job, tag, mode):
     columns = {
         "CHUNK": "T width kind cut rank min max repair rejected ms",
+        "UNION": "width page shuffled fnuz selected unequal sparse_ms dense_ms",
         "C2META": "width page valid bytes meta_ms",
         "GATHER": "width page shuffled slot_bytes dual parent_ms trial_ms",
         "LAYOUT": "T width layout unequal parent_ms core_ms total_ms",
@@ -46,7 +47,7 @@ def convert(job, tag, mode):
         if row and row[0] == tag:
             assert len(row) == len(columns)+1, line
             records.append(row[1:])
-    assert len(records) in {"CHUNK":(32,),"C2META":(48,),"GATHER":(80,),"GRID":(60,),"M19TIE":(60,),"SPREAD":(23,),"SPARSE_GRAPH":(8,),"BACK":(4,),"ORDER":(12,16),"SAMPLE":(39,21),"LTQ":range(5,11),"LTPLAN":range(1,385),"EPI":range(36,217),
+    assert len(records) in {"UNION":(60,),"CHUNK":(32,),"C2META":(48,),"GATHER":(80,),"GRID":(60,),"M19TIE":(60,),"SPREAD":(23,),"SPARSE_GRAPH":(8,),"BACK":(4,),"ORDER":(12,16),"SAMPLE":(39,21),"LTQ":range(5,11),"LTPLAN":range(1,385),"EPI":range(36,217),
                             "CEIL":(3,),"OCC":range(5,150),"QSLICE":range(1,193),"PANEL":range(4,48),
                             "PROBE":(8,16),"SELECT":range(10,101,5),
                             "FRONT":(8,),"FINISH":(15,),"DUAL":(24,),"SWEEP":range(120,210),"BOUNDS":(21,),
@@ -64,7 +65,7 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("job")
     p.add_argument("tag",choices=["CHUNK","C2META","GATHER","GRID","M19TIE","SPREAD","SPARSE_GRAPH","BACK","ORDER","SAMPLE","EPI","LTPLAN","LTQ","LAYOUT","TAIL","STRESS","SCREEN","GRAPH","PIPE","STAGE","SHARD",
-                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC","QSLICE","PANEL","PROBE","SELECT"])
+                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC","QSLICE","PANEL","PROBE","SELECT","UNION"])
     p.add_argument("mode")
     args=p.parse_args()
     convert(args.job,args.tag,args.mode)

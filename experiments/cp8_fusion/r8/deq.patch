@@ -12,7 +12,7 @@
 +        cp8_r8_dequant.queue()
 --- /dev/null
 +++ b/s4b-attention-8rank/python/cp8_r8_dequant.py
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,97 @@
 +"""Pre-dequantize SWA into this forward's workspace on the broadcast stream."""
 +from contextvars import ContextVar
 +import torch
@@ -45,25 +45,26 @@
 +    ids=cache.swa_token_ids
 +    count=len(gather.flat_token_ids)
 +    ws=backend.sparse_prefill_workspace.get(count+len(ids),release_before_grow=True)[count:]
-+    data=pool.get_swa_key_buffer_radix(layer.layer_id).view(torch.uint8)
++    data=pool.get_swa_key_buffer_radix(layer.layer_id)
++    layout=pool.get_swa_key_layout()
 +    with torch.cuda.stream(slot.stream):
 +        mapped=state["remap"](pool,layer.layer_id,ids,family="swa")
-+        state["native"](data,mapped,ws,cache.swa_page_size)
++        state["native"](data,mapped,page_size=cache.swa_page_size,out=ws,layout=layout)
 +        ws.record_stream(slot.stream)
 +        event=slot.stream.record_event()
 +    state.update(ready=True,ids=ids,selected=mapped,layer=layer.layer_id,
-+                 ws=ws,data=data,event=event,pool=pool)
++                 ws=ws,data=data,event=event,pool=pool,page=cache.swa_page_size,layout=layout)
 +    r8.hits.append("swa_dequant")
 +
 +
 +def install(layer,backend):
-+    import lightop.kvcache as kv
++    import sglang.srt.layers.attention.deepseek_v4_backend as kv
 +    cls=type(layer)
 +    poolcls=type(backend.token_to_kv_pool)
 +    if cls.__dict__.get("_r8_deq",False):
 +        return
 +    run=cls.forward
-+    native=kv.dsv4_dequantize_k_cache_paged_out
++    native=kv.dequantize_k_cache_paged
 +    remap=poolcls.remap_flat_token_ids_for_read
 +    def forward(self,*args,**kwargs):
 +        if not r8.active or self.compress_ratio!=2 or self.compressor is None:
@@ -89,20 +90,23 @@
 +                raise ValueError("SWA staged ID mismatch")
 +            return state["selected"]
 +        return remap(self,layer_id,indices,family=family)
-+    def consume(cache_u8,page_table,out,page_size,*,valid_count=None):
++    def consume(quant_k_cache,page_table_1_flattened,page_size,out=None,layout=kv.KVLayout.V4,*,valid_count=None):
++        page_table=page_table_1_flattened
 +        state=task.get()
 +        if (not state or not state.get("ready") or state["selected"] is not page_table
-+                or out.data_ptr()!=state["ws"].data_ptr() or out.shape!=state["ws"].shape
-+                or cache_u8.data_ptr()!=state["data"].data_ptr() or valid_count is not None):
-+            return native(cache_u8,page_table,out,page_size,valid_count=valid_count)
++                or out is None or out.data_ptr()!=state["ws"].data_ptr() or out.shape!=state["ws"].shape
++                or layout is not state["layout"] or page_size!=state["page"]
++                or quant_k_cache.data_ptr()!=state["data"].data_ptr() or valid_count is not None):
++            return native(quant_k_cache,page_table,page_size,out,layout,valid_count=valid_count)
 +        if cp8_fusion.audit:
 +            reference=torch.empty_like(out)
-+            native(cache_u8,page_table,reference,page_size)
++            native(quant_k_cache,page_table,page_size,reference,layout)
 +            if not torch.equal(out.view(torch.int16),reference.view(torch.int16)):
 +                raise ValueError("SWA staged dequant mismatch")
 +        state["ready"]=False
 +        r8.hits.append("swa_dequant_consume")
++        return out
 +    cls._r8_deq=True
 +    cls.forward=forward
 +    poolcls.remap_flat_token_ids_for_read=mapped
-+    kv.dsv4_dequantize_k_cache_paged_out=consume
++    kv.dequantize_k_cache_paged=consume

@@ -1,0 +1,92 @@
+--- a/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
++++ b/s4b-attention-8rank/chain_source/overlay/a6_live_gate.py
+@@ -134,0 +135,3 @@
++    if os.getenv("CP8_R8_UNION")=="1" and ratio==2:
++        import cp8_r8_union
++        cp8_r8_union.enqueue(backend,pool,layer,batch,pool._a6_pending)
+--- a/s4b-attention-8rank/chain_source/overlay/r14_attention_live_entry.py
++++ b/s4b-attention-8rank/chain_source/overlay/r14_attention_live_entry.py
+@@ -300,0 +301,11 @@
++    if os.getenv("CP8_R8_UNION")=="1":
++        source = replace(source,'''        if selected_topk:
++            from lightop.kvcache import dsv4_dequantize_sparse_topk_out
++''','''        import cp8_r8_union
++        if selected_topk and cp8_r8_union.consume(self,cache,layer_id,extra_k_cache,
++                flat_token_ids,combined_indices,combined_lens,compressed_slice,compressed_topk,
++                extra_page_size,fp8_dtype == torch.float8_e4m3fnuz):
++            compressed_valid_count = None
++        elif selected_topk:
++            from lightop.kvcache import dsv4_dequantize_sparse_topk_out
++''')
+--- /dev/null
++++ b/s4b-attention-8rank/python/cp8_r8_union.py
+@@ -0,0 +1,69 @@
++"""Dequantize staged C2 into the existing full-capacity layout during local scoring."""
++import torch
++import cp8_fusion
++import cp8_r8 as r8
++
++
++def enqueue(backend,pool,layer,batch,ticket):
++    if not r8.active or ticket.ratio!=2 or not backend.is_dsv41:
++        return
++    from sglang.srt.layers.attention import deepseek_v4_backend as mod
++    from sglang.srt.mem_cache.cp_cache_layer_split import deepseek_v4_pool as installed
++    from lightop.dsv4_prefill import dequantize_k_cache_paged_hcu
++    cache=backend.forward_metadata.sparse_prefill_cache
++    core=backend.forward_metadata.core_attn_metadata
++    width=len(ticket.read_indices)
++    if (not mod._hcu_selected_topk_supported or not mod.envs.SGLANG_DSV41_PREFILL_TOPK_KV_WORKSPACE.get()
++            or core.request_window_layout is not None or not cache.compact_seq_lens_cpu
++            or cache.num_reqs!=1 or cache.num_qo_tokens<2048 or ticket.page!=128
++            or not 61440<=width<=cache.num_qo_tokens*512
++            or pool.get_extra_key_layout(layer.layer_id).name!="V4"):
++        return
++    slot=pool._broadcast_slots.pending("extra")
++    if not slot.active or slot.layer_id!=layer.layer_id or slot.stream is None:
++        return
++    ws=backend.sparse_prefill_workspace.get(width+len(cache.swa_token_ids),
++                                             release_before_grow=True)[:width]
++    slot.stream.wait_stream(torch.cuda.current_stream())
++    fnuz=mod.fp8_dtype==torch.float8_e4m3fnuz
++    with torch.cuda.stream(slot.stream):
++        # Keep the canonical staging remapper for noncanonical physical page order.
++        mapped=installed.remap_indices_to_staging(ticket.read_indices,ticket.selected,
++                    ticket.page,ticket.max_pages,static_selected_pages=True)
++        dequantize_k_cache_paged_hcu(ticket.transfer.view(torch.uint8),
++                                    mapped.clamp(0,len(ticket.transfer)*ticket.page-1),
++                                    ws,ticket.page,fnuz)
++        ws.record_stream(slot.stream)
++        event=slot.stream.record_event()
++    cache._r8_pending_full=(event,layer.layer_id,ticket.transfer.data_ptr(),ws,mapped,fnuz)
++    r8.hits.append("extra_early")
++
++
++def consume(backend,cache,layer,packed,flat_ids,indices,lengths,output,topk,page,fnuz):
++    task=getattr(cache,"_r8_pending_full",None)
++    if task is None:
++        return False
++    cache._r8_pending_full=None
++    event,source,ptr,ws,mapped,encoding=task
++    current=torch.cuda.current_stream()
++    current.wait_event(event)
++    mapped.record_stream(current)
++    if (source!=layer or packed.data_ptr()!=ptr or page!=128 or encoding!=fnuz
++            or ws.data_ptr()!=output.data_ptr() or ws.shape!=output.shape or topk!=512):
++        return False
++    if cp8_fusion.audit:
++        from lightop.kvcache import dsv4_dequantize_sparse_topk_out
++        ref=torch.empty_like(ws)
++        count=dsv4_dequantize_sparse_topk_out(packed.view(torch.uint8),flat_ids,indices,lengths,
++                                              ref,topk,page,fp8_fnuz=fnuz)
++        cols=torch.arange(topk,device=ws.device)[None,:]
++        sel=indices[:,:topk]
++        take=(cols<lengths[:,None]) & (sel>=0) & (sel<len(ws))
++        rows=sel[take].long().unique()
++        if (not torch.equal(mapped,flat_ids) or count.item()!=len(rows)
++                or not torch.equal(ref[rows].view(torch.int16),ws[rows].view(torch.int16))):
++            raise ValueError("R8 C2 dequant or remap")
++        print("R8_UNION",len(ws),len(rows),flush=True)
++    backend._r14_materialized_extra=None
++    r8.hits.append("extra_consume")
++    return True
