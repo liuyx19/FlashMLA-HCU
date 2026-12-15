@@ -1,7 +1,7 @@
 """Summarize non-additive, nested calls from measurement-only GPU/CPU markers."""
+import argparse
 import csv
 import json
-import sys
 from pathlib import Path
 from collections import defaultdict
 from statistics import median
@@ -18,7 +18,8 @@ stages={
 }
 
 
-def summarize(job):
+def summarize(job, repeats=4):
+    assert repeats > 0
     folder=Path(f"../replay-results/fusion-{job}")
     assert (folder/"summary.json").exists()
     for rank0 in sorted(folder.glob("*--rank0.json")):
@@ -27,11 +28,11 @@ def summarize(job):
             f=rank0.with_name(rank0.name.replace("rank0.",f"rank{rk}."))
             raw=json.loads(f.read_bytes())
             assert raw["rank"]==rk
-            for arm in (raw["records"],raw["candidates"]["r8"]):
-                for row in arm:
-                    if row["warm"]:
-                        continue
-                    assert row["finite"]
+            for variant, arm in (("r7", raw["records"]), ("r8", raw["candidates"]["r8"])):
+                measured = [row for row in arm if not row["warm"]]
+                assert len(measured) == repeats, (f, variant, len(measured))
+                for row in measured:
+                    assert row["finite"] and row["variant"] == variant
                     obs=data[row["variant"]]
                     spans=defaultdict(list)
                     for name,depth,at,gpu,host_at,host,*_ in segments(row):
@@ -41,7 +42,7 @@ def summarize(job):
                             obs[key].append(tuple(sum(v) for v in zip(*spans[name])))
         for version,values in data.items():
             total=len(values["chain"])
-            assert total==32,(rank0,version,total)
+            assert total==8*repeats,(rank0,version,total)
             entry=dict(job=job,case=raw["case"],variant=version,count=total)
             for k in stages:
                 pairs=values[k]
@@ -52,8 +53,13 @@ def summarize(job):
 
 
 if __name__=="__main__":
-    rows=list(summarize(sys.argv[1]))
-    with Path(sys.argv[2]).open("w",newline="") as f:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("job")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--repeats", type=int, default=4)
+    args = parser.parse_args()
+    rows=list(summarize(args.job, args.repeats))
+    with args.output.open("w",newline="") as f:
         w=csv.DictWriter(f,fieldnames=rows[0],lineterminator="\n")
         w.writeheader()
         w.writerows(rows)

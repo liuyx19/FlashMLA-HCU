@@ -493,3 +493,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1434482 正式清缓存](cp8-r8-cleanG.csv) 的 JobIDRaw 为 1434672 1434673 1434674 1434710 1434722 1434723 1434766 1434482。accept.py --verify 一致，[逐卡表](cp8-r8-ranks-cleanG.csv) 归档。64 例 603.864 → 529.212 ms，降 12.36%，63/64，555/576，长 Full 降 15.31%，L24 降 24.57%。KV 前两例 4099、8193 L2 rank 0 各版 4 次，R7 另有 16385 L2 rank 0 的首末两次，仍为第 0 页。
 
 - [1434683 慢例复测](cp8-r8-recheckG.csv) 六例 34.631 → 34.069 ms，146/162 对快。16384 L0 仅 15/27 对快，16385 L3 有 26/27 对快。保留原主测两处退化。
+
+- [1434764 小行算子](cp8-r8-breakdown24G.csv) 及[轨迹](cp8-r8-edges24G.csv) 共 247 条序列。breakdown.py 1434764 加输出文件及 --repeats 8，核验每版每卡 8 次。旧作业 1434495 采用默认 4 轮，结果与原表逐字节一致。T=3 的两例 G 主机准备 1.806 与 1.820 ms，Attention 设备区间 0.869 与 2.185 ms。
