@@ -1,0 +1,181 @@
+job,case,site,ranks,calls,self_median_us,self_max_us,inclusive_median_us,caller
+1428834,length-131072-v6-layer24-r7,pynccl_wrapper.py:668 ncclBroadcast,8,1.0,486.022,489.042,487.157,pynccl.py:428 broadcast
+1428834,length-131072-v6-layer24-r7,distributed_c10d.py:4090 all_gather_into_tensor,8,1.0,176.656,225.081,187.161,c10d_logger.py:80 wrapper
+1428834,length-131072-v6-layer24-r7,mqa.py:493 prefill_sparse_mqa_fused,8,1.0,155.201,166.571,482.121,prefill_sparse_lightop.py:416 consume_prefill_candidate_sparse
+1428834,length-131072-v6-layer24-r7,cp8_r7_quant.py:15 launch,8,3.0,138.865,150.331,384.291,int8.py:35 per_token_quant_int8
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method torch._C._nn.linear>,8,1.0,138.79,192.1,138.79,unquant.py:521 apply
+1428834,length-131072-v6-layer24-r7,deepseek_v4.py:2011 _forward_prepare,8,1.0,130.626,150.85,5233.0,deepseek_v4.py:2419 forward
+1428834,length-131072-v6-layer24-r7,deepseek_v4.py:2419 forward,8,1.0,122.706,128.261,6774.547,module.py:1783 _call_impl
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method torch.empty>,8,8.0,107.925,111.462,107.925,cp8_r7_quant.py:15 launch
+1428834,length-131072-v6-layer24-r7,_utils.py:517 _get_device_index,8,18.0,102.745,110.61,233.16,__init__.py:1301 current_stream
+1428834,length-131072-v6-layer24-r7,hcu_cp_utils.py:385 cp_all_gather_rerange_output,8,1.0,94.221,103.03,426.187,utils.py:303 cp_materialize_global_token_order
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method flash_mla.cuda.sparse_decode_fwd>,8,1.0,93.67,97.39,93.67,flash_mla_interface.py:338 flash_mla_with_kvcache
+1428834,length-131072-v6-layer24-r7,~:0 <method 'contiguous' of 'torch._C.TensorBase' objects>,8,2.0,85.046,114.69,85.046,deepseek_v4_hip.py:141 q_norm_for_wq_b
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method torch.empty_like>,8,4.0,78.461,96.25,78.461,cp8_r7_quant.py:15 launch
+1428834,length-131072-v6-layer24-r7,deepseek_v4_backend.py:5713 _forward_attention,8,1.0,77.54,82.42,356.401,deepseek_v4_backend.py:5698 forward
+1428834,length-131072-v6-layer24-r7,jit.py:727 run,8,2.0,75.975,82.96,456.321,jit.py:402 <lambda>
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method torch._ops.lmslim.lightop_channel_int8_mm>,8,2.0,75.03,114.851,168.615,_ops.py:1257 __call__
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method torch.zeros>,8,2.0,64.291,67.46,64.291,int8_utils.py:560 matmul_int8
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method lightop.op.prefill_sparse_fp8_fp4_paged_mqa_logits>,8,1.0,63.85,65.38,63.85,mqa.py:493 prefill_sparse_mqa_fused
+1428834,length-131072-v6-layer24-r7,cp8_r6.py:96 mm,8,4.0,62.441,76.04,933.569,compressed_tensors_w8a8_int8.py:309 apply_weights
+1428834,length-131072-v6-layer24-r7,module.py:1955 __getattr__,8,44.0,62.176,76.55,62.176,compressed_tensors_w8a8_int8.py:309 apply_weights
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method lightop.op.prefill_sparse_native_prepare_query>,8,1.0,59.66,63.63,59.66,mqa.py:461 _prepare_prefill_sparse_request
+1428834,length-131072-v6-layer24-r7,~:0 <built-in method lightop.op.dsv41_remap_indices_to_staging>,8,1.0,58.691,62.98,58.691,mqa.py:270 dsv41_remap_indices_to_staging
+1428834,length-131072-v6-layer24-r7,compressed_tensors_w8a8_int8.py:309 apply_weights,8,4.0,57.035,79.29,1344.241,compressed_tensors.py:1360 apply
+1428834,length-131072-v6-layer24-r7,os.py:675 __getitem__,8,27.0,55.015,58.431,110.32,_collections_abc.py:821 get
+1428834,length-131072-v6-layer24-r7,__init__.py:1301 current_stream,8,12.0,53.046,57.41,329.901,cp8_r7_quant.py:15 launch
+1428834,length-131072-v6-layer24-r7,deepseek_v4_backend.py:4276 _low_ratio_index_topk_dense,8,1.0,52.77,56.631,1568.856,r14_attention_live_entry.py:60 forward
+1428834,length-131072-v6-layer24-r7,streams.py:37 __new__,8,12.0,51.525,57.36,82.695,__init__.py:1301 current_stream
+1428834,length-131072-v6-layer24-r7,module.py:1783 _call_impl,8,6.0,51.206,55.01,6798.867,module.py:1775 _wrapped_call_impl
+1428834,length-131072-v6-layer24-r7,~:0 <method 'to' of 'torch._C.TensorBase' objects>,8,2.0,49.271,54.01,49.271,deepseek_v4_backend.py:3515 _low_ratio_hcu_query_lens
+1428834,length-131072-v6-layer24-r7,cp8_r6.py:18 fast,8,2.0,48.241,50.241,210.977,cp8_r6.py:96 mm
+1428834,length-32768-v6-layer0-r7,elementwise.py:372 fused_k_norm_rope_flashmla,8,1.0,38122.453,38576.499,38182.723,r14_attention_m139_paged_live.py:60 exchange
+1428834,length-32768-v6-layer0-r7,distributed_c10d.py:4090 all_gather_into_tensor,8,1.0,6179.484,6331.094,6195.469,c10d_logger.py:80 wrapper
+1428834,length-32768-v6-layer0-r7,deepseek_v4.py:2419 forward,8,1.0,154.876,182.411,52493.348,module.py:1783 _call_impl
+1428834,length-32768-v6-layer0-r7,deepseek_v4.py:2011 _forward_prepare,8,1.0,135.395,171.282,49811.338,deepseek_v4.py:2419 forward
+1428834,length-32768-v6-layer0-r7,_utils.py:517 _get_device_index,8,15.0,135.201,357.691,366.306,__init__.py:1301 current_stream
+1428834,length-32768-v6-layer0-r7,r14_attention_m139_paged_live.py:17 launch_wire,8,1.0,134.156,226.971,46153.553,r14_attention_m133_live.py:135 launch
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method torch.empty>,8,11.0,110.846,121.11,110.846,cp8_r7_quant.py:15 launch
+1428834,length-32768-v6-layer0-r7,cp8_r7_meta.py:55 build,8,1.0,106.481,110.952,448.077,cp8_r7_meta.py:132 wrapped
+1428834,length-32768-v6-layer0-r7,jit.py:727 run,8,3.0,103.191,588.823,629.772,jit.py:402 <lambda>
+1428834,length-32768-v6-layer0-r7,~:0 <method 'contiguous' of 'torch._C.TensorBase' objects>,8,4.0,102.561,130.22,102.561,deepseek_v4_hip.py:141 q_norm_for_wq_b
+1428834,length-32768-v6-layer0-r7,__init__.py:1301 current_stream,8,13.0,101.11,249.811,592.687,cp8_r4.py:242 packed
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method torch._ops.lmslim.lightop_channel_int8_mm>,8,2.0,96.1,310.432,240.336,_ops.py:1257 __call__
+1428834,length-32768-v6-layer0-r7,r14_attention_m133_live.py:135 launch,8,1.0,94.235,191.251,46250.154,deepseek_v4_pool.py:618 prefetch_swa_layer
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method lightop.op.gemm_w8a8_smooth_asm>,8,2.0,92.71,96.361,92.71,gemmopt.py:79 gemm_w8a8_smooth
+1428834,length-32768-v6-layer0-r7,streams.py:37 __new__,8,13.0,91.675,109.941,142.06,__init__.py:1301 current_stream
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method torch._ops.sglang.reg_all_gather_into_tensor>,8,1.0,91.325,133.441,6398.504,_ops.py:1257 __call__
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method torch.view_as_real>,8,4.0,90.495,108.2,90.495,elementwise.py:372 fused_k_norm_rope_flashmla
+1428834,length-32768-v6-layer0-r7,a30_swa_gate.py:29 eligible,8,2.0,90.09,94.27,324.771,a30_swa_gate.py:56 enable
+1428834,length-32768-v6-layer0-r7,deepseek_v4_backend.py:5713 _forward_attention,8,1.0,80.391,103.19,939.804,deepseek_v4_backend.py:5698 forward
+1428834,length-32768-v6-layer0-r7,b123_live_hooks.py:102 project,8,1.0,79.526,166.701,608.943,deepseek_v4.py:1565 _compute_q_b
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method torch._ops.profiler._record_function_enter_new>,8,2.0,76.141,139.081,76.141,_ops.py:1257 __call__
+1428834,length-32768-v6-layer0-r7,cp8_r7_quant.py:15 launch,8,1.0,74.46,86.29,187.291,int8.py:35 per_token_quant_int8
+1428834,length-32768-v6-layer0-r7,jit.py:1108 __call__,8,8.0,68.23,88.01,127.21,cp8_r7_meta.py:55 build
+1428834,length-32768-v6-layer0-r7,~:0 <function Event.record>,8,2.0,66.94,308.132,66.94,streams.py:199 record
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method io.open>,8,2.0,66.59,141.661,93.425,pathlib.py:1111 open
+1428834,length-32768-v6-layer0-r7,os.py:675 __getitem__,8,24.0,63.96,66.46,128.435,_collections_abc.py:821 get
+1428834,length-32768-v6-layer0-r7,~:0 <method 'record_stream' of 'torch._C.TensorBase' objects>,8,13.0,62.575,225.451,62.575,r14_attention_m139_paged_live.py:17 launch_wire
+1428834,length-32768-v6-layer0-r7,~:0 <method 'unbind' of 'torch._C.TensorBase' objects>,8,3.0,62.296,86.051,62.296,_tensor.py:1203 __iter__
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method builtins.isinstance>,8,290.0,61.215,135.26,85.88,_utils.py:517 _get_device_index
+1428834,length-32768-v6-layer0-r7,~:0 <built-in method torch.empty_like>,8,3.0,55.571,76.84,55.571,cp8_r7_quant.py:15 launch
+1428834,length-32768-v6-layer3-r7,elementwise.py:372 fused_k_norm_rope_flashmla,8,1.0,27833.553,28061.938,27877.223,r14_attention_m139_paged_live.py:60 exchange
+1428834,length-32768-v6-layer3-r7,distributed_c10d.py:4090 all_gather_into_tensor,8,1.0,4488.012,4618.348,4503.062,c10d_logger.py:80 wrapper
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method lightop.op.dsv41_remap_indices_to_staging>,8,2.0,156.95,178.052,156.95,mqa.py:270 dsv41_remap_indices_to_staging
+1428834,length-32768-v6-layer3-r7,deepseek_v4.py:2419 forward,8,1.0,133.675,148.96,38618.849,module.py:1783 _call_impl
+1428834,length-32768-v6-layer3-r7,deepseek_v4.py:2011 _forward_prepare,8,1.0,131.56,137.86,35927.274,deepseek_v4.py:2419 forward
+1428834,length-32768-v6-layer3-r7,r14_attention_m139_paged_live.py:17 launch_wire,8,1.0,119.466,133.4,33617.295,r14_attention_m133_live.py:135 launch
+1428834,length-32768-v6-layer3-r7,~:0 <method 'contiguous' of 'torch._C.TensorBase' objects>,8,4.0,106.411,111.95,106.411,deepseek_v4_hip.py:141 q_norm_for_wq_b
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method torch._ops.lmslim.lightop_channel_int8_mm>,8,2.0,99.711,107.861,227.096,_ops.py:1257 __call__
+1428834,length-32768-v6-layer3-r7,_utils.py:517 _get_device_index,8,11.0,96.895,131.92,236.23,__init__.py:1301 current_stream
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method torch._ops.sglang.reg_all_gather_into_tensor>,8,1.0,93.625,96.34,4698.373,_ops.py:1257 __call__
+1428834,length-32768-v6-layer3-r7,deepseek_v4_backend.py:5713 _forward_attention,8,1.0,89.24,104.88,1461.501,deepseek_v4_backend.py:5698 forward
+1428834,length-32768-v6-layer3-r7,jit.py:727 run,8,3.0,89.085,127.851,542.362,jit.py:402 <lambda>
+1428834,length-32768-v6-layer3-r7,r14_attention_m133_live.py:32 prepare,8,1.0,86.95,93.83,181.331,deepseek_v4.py:2011 _forward_prepare
+1428834,length-32768-v6-layer3-r7,r14_attention_m133_live.py:135 launch,8,1.0,83.371,95.331,33714.186,deepseek_v4_pool.py:618 prefetch_swa_layer
+1428834,length-32768-v6-layer3-r7,deepseek_v4_backend.py:6039 _forward_prefill_sparse,8,1.0,81.96,104.84,1274.04,deepseek_v4_backend.py:5713 _forward_attention
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method lightop.op.gemm_w8a8_smooth_asm>,8,2.0,78.605,82.53,78.605,gemmopt.py:79 gemm_w8a8_smooth
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method io.open>,8,1.0,77.735,89.17,93.83,pathlib.py:1111 open
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method torch.empty>,8,8.0,77.29,95.5,77.29,cp8_r7_quant.py:15 launch
+1428834,length-32768-v6-layer3-r7,cp8_r7_quant.py:15 launch,8,1.0,74.006,83.5,204.156,int8.py:35 per_token_quant_int8
+1428834,length-32768-v6-layer3-r7,~:0 <method 'clone' of 'torch._C.TensorBase' objects>,8,1.0,69.955,76.691,69.955,r14_attention_live_entry.py:144 materialize_extra
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method torch.view_as_real>,8,4.0,66.765,103.361,66.765,cp8_query.py:45 fused
+1428834,length-32768-v6-layer3-r7,b123_live_hooks.py:102 project,8,1.0,64.636,66.962,552.867,deepseek_v4.py:1565 _compute_q_b
+1428834,length-32768-v6-layer3-r7,cp8_r4.py:242 packed,8,1.0,60.636,69.051,151.946,cp8_r4.py:84 flash_to_woa
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method torch.empty_like>,8,3.0,59.986,78.901,59.986,cp8_r7_quant.py:15 launch
+1428834,length-32768-v6-layer3-r7,os.py:675 __getitem__,8,25.0,59.52,62.22,121.601,_collections_abc.py:821 get
+1428834,length-32768-v6-layer3-r7,r14_attention_live_entry.py:144 materialize_extra,8,1.0,59.42,60.87,247.181,deepseek_v4_backend.py:6039 _forward_prefill_sparse
+1428834,length-32768-v6-layer3-r7,__init__.py:1301 current_stream,8,9.0,57.285,68.06,382.03,r14_attention_m139_paged_live.py:17 launch_wire
+1428834,length-32768-v6-layer3-r7,streams.py:37 __new__,8,9.0,55.425,69.731,88.005,__init__.py:1301 current_stream
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method torch._C._cuda_isCurrentStreamCapturing>,8,10.0,48.28,49.87,48.28,graphs.py:45 is_current_stream_capturing
+1428834,length-32768-v6-layer3-r7,~:0 <built-in method builtins.isinstance>,8,219.0,47.45,60.24,64.11,_utils.py:517 _get_device_index
+1428834,length-32769-v6-layer24-r7,pynccl_wrapper.py:668 ncclBroadcast,8,2.0,530.327,544.222,531.892,pynccl.py:428 broadcast
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method torch.empty>,8,10.0,295.526,312.71,295.526,cp8_r7_pages.py:7 mark
+1428834,length-32769-v6-layer24-r7,mqa.py:493 prefill_sparse_mqa_fused,8,1.0,157.647,171.931,493.112,prefill_sparse_lightop.py:416 consume_prefill_candidate_sparse
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method torch._C._nn.linear>,8,1.0,152.481,155.101,152.481,unquant.py:521 apply
+1428834,length-32769-v6-layer24-r7,cp8_r7_quant.py:15 launch,8,3.0,134.19,161.04,383.587,int8.py:35 per_token_quant_int8
+1428834,length-32769-v6-layer24-r7,deepseek_v4.py:2419 forward,8,1.0,131.175,146.041,6684.596,module.py:1783 _call_impl
+1428834,length-32769-v6-layer24-r7,_utils.py:517 _get_device_index,8,25.0,126.701,137.25,288.216,__init__.py:1301 current_stream
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method flash_mla.cuda.sparse_decode_fwd>,8,1.0,89.86,97.46,89.86,flash_mla_interface.py:338 flash_mla_with_kvcache
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method torch.empty_like>,8,4.0,87.846,109.36,87.846,cp8_r7_quant.py:15 launch
+1428834,length-32769-v6-layer24-r7,~:0 <function Event.record>,8,4.0,83.08,136.62,83.08,streams.py:199 record
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method torch.zeros>,8,2.0,76.685,89.38,76.685,int8_utils.py:560 matmul_int8
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method torch._ops.lmslim.lightop_channel_int8_mm>,8,2.0,76.166,83.781,150.746,_ops.py:1257 __call__
+1428834,length-32769-v6-layer24-r7,__init__.py:1301 current_stream,8,18.0,73.285,78.271,410.404,cp8_r7_quant.py:15 launch
+1428834,length-32769-v6-layer24-r7,deepseek_v4_backend.py:5713 _forward_attention,8,1.0,68.67,73.491,413.276,deepseek_v4_backend.py:5698 forward
+1428834,length-32769-v6-layer24-r7,streams.py:37 __new__,8,18.0,68.096,73.471,110.917,__init__.py:1301 current_stream
+1428834,length-32769-v6-layer24-r7,jit.py:727 run,8,2.0,62.866,74.67,401.557,jit.py:402 <lambda>
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method lightop.op.prefill_sparse_fp8_fp4_paged_mqa_logits>,8,1.0,62.29,64.23,62.29,mqa.py:493 prefill_sparse_mqa_fused
+1428834,length-32769-v6-layer24-r7,module.py:1955 __getattr__,8,44.0,61.235,140.75,61.235,prefill_sparse_lightop.py:416 consume_prefill_candidate_sparse
+1428834,length-32769-v6-layer24-r7,deepseek_v4_backend.py:4276 _low_ratio_index_topk_dense,8,1.0,60.015,68.84,1539.361,r14_attention_live_entry.py:60 forward
+1428834,length-32769-v6-layer24-r7,~:0 <function Event.wait>,8,4.0,59.371,92.41,59.371,streams.py:211 wait
+1428834,length-32769-v6-layer24-r7,cp8_r6.py:96 mm,8,4.0,58.686,64.16,811.948,compressed_tensors_w8a8_int8.py:309 apply_weights
+1428834,length-32769-v6-layer24-r7,~:0 <built-in method lightop.op.prefill_sparse_native_prepare_query>,8,1.0,58.085,62.71,58.085,mqa.py:461 _prepare_prefill_sparse_request
+1428834,length-32769-v6-layer24-r7,cp8_r6.py:18 fast,8,2.0,56.955,63.511,228.591,cp8_r6.py:96 mm
+1428834,length-32769-v6-layer24-r7,deepseek_v4_pool.py:400 _compact_broadcast_for_read,8,2.0,56.09,160.651,960.619,deepseek_v4_pool.py:822 prefetch_low_ratio_extra_layer
+1428834,length-32769-v6-layer24-r7,_utils.py:847 _get_device_index,8,22.0,55.515,61.82,141.93,_utils.py:517 _get_device_index
+1428834,length-32769-v6-layer24-r7,compressed_tensors_w8a8_int8.py:309 apply_weights,8,4.0,55.15,63.92,1197.864,compressed_tensors.py:1360 apply
+1428834,length-32769-v6-layer24-r7,deepseek_v4.py:2011 _forward_prepare,8,1.0,51.295,59.34,3138.342,deepseek_v4.py:2419 forward
+1428834,length-32769-v6-layer24-r7,cp8_r7_pages.py:7 mark,8,1.0,50.741,53.091,257.306,cp8_r7_pages.py:31 active
+1428834,length-32769-v6-layer24-r7,module.py:1783 _call_impl,8,6.0,50.446,61.342,6708.036,module.py:1775 _wrapped_call_impl
+1428834,length-32769-v6-layer24-r7,os.py:675 __getitem__,8,25.0,49.81,54.76,98.605,_collections_abc.py:821 get
+1428834,length-524288-v6-layer2-r7,~:0 <method 'tolist' of 'torch._C.TensorBase' objects>,8,5.0,34438.913,34511.565,34438.913,cp8_compact.py:23 select
+1428834,length-524288-v6-layer2-r7,cp8_compact.py:23 select,8,4.0,546.622,571.851,35912.319,cp8_r7.py:270 publish
+1428834,length-524288-v6-layer2-r7,distributed_c10d.py:4090 all_gather_into_tensor,8,2.0,310.836,382.671,326.326,c10d_logger.py:80 wrapper
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method torch.empty>,8,29.0,283.986,293.291,283.986,cp8_compact.py:23 select
+1428834,length-524288-v6-layer2-r7,module_scope_c2_pair_entry.py:37 prepare,8,1.0,225.16,294.64,1138.87,deepseek_v4_backend.py:3375 _forward_low_ratio_sources_cp
+1428834,length-524288-v6-layer2-r7,jit.py:727 run,8,7.0,193.136,206.711,1157.04,jit.py:402 <lambda>
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method torch._C._nn.linear>,8,2.0,191.541,193.69,191.541,unquant.py:521 apply
+1428834,length-524288-v6-layer2-r7,deepseek_v4_backend.py:4537 _low_ratio_index_topk_chunked,8,1.0,182.746,200.481,36693.072,b123_live_hooks.py:58 check
+1428834,length-524288-v6-layer2-r7,_utils.py:517 _get_device_index,8,28.0,165.305,181.151,416.871,__init__.py:1301 current_stream
+1428834,length-524288-v6-layer2-r7,a6_live_gate.py:44 launch,8,1.0,160.492,173.83,1501.966,deepseek_v4_backend.py:4276 _low_ratio_index_topk_dense
+1428834,length-524288-v6-layer2-r7,deepseek_v4.py:2011 _forward_prepare,8,1.0,157.636,174.771,45579.097,deepseek_v4.py:2419 forward
+1428834,length-524288-v6-layer2-r7,cp8_r7.py:270 publish,8,4.0,151.736,169.32,36466.401,deepseek_v4_backend.py:4537 _low_ratio_index_topk_chunked
+1428834,length-524288-v6-layer2-r7,distributed_c10d.py:4693 all_to_all_single,8,1.0,147.895,159.74,169.145,c10d_logger.py:80 wrapper
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method torch.zeros>,8,6.0,146.951,160.701,146.951,cp8_compact.py:23 select
+1428834,length-524288-v6-layer2-r7,~:0 <method 'contiguous' of 'torch._C.TensorBase' objects>,8,16.0,139.981,150.041,139.981,deepseek_v4_hip.py:141 q_norm_for_wq_b
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method torch.repeat_interleave>,8,1.0,131.6,133.721,131.6,dsv41_sparse.py:99 token_req_indices
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method torch._ops.lmslim.lightop_channel_int8_mm>,8,3.0,124.021,140.111,306.521,_ops.py:1257 __call__
+1428834,length-524288-v6-layer2-r7,deepseek_v4.py:2419 forward,8,1.0,123.395,149.14,48104.997,module.py:1783 _call_impl
+1428834,length-524288-v6-layer2-r7,~:0 <method 'index_select' of 'torch._C.TensorBase' objects>,8,5.0,116.821,184.45,116.821,cp8_compact.py:9 <listcomp>
+1428834,length-524288-v6-layer2-r7,cp8_r7_quant.py:15 launch,8,2.0,115.481,128.251,304.651,int8.py:35 per_token_quant_int8
+1428834,length-524288-v6-layer2-r7,cp8_r7.py:253 publish_hip,8,4.0,114.24,127.71,294.831,cp8_r7.py:270 publish
+1428834,length-524288-v6-layer2-r7,deepseek_v4_backend.py:3375 _forward_low_ratio_sources_cp,8,1.0,112.926,117.48,42588.185,r14_attention_m67_live.py:41 run
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method torch.empty_like>,8,9.0,112.48,130.3,112.48,cp8_r7_quant.py:15 launch
+1428834,length-524288-v6-layer2-r7,deepseek_v4_backend.py:4276 _low_ratio_index_topk_dense,8,1.0,111.246,124.27,39456.843,r14_attention_live_entry.py:60 forward
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method lightop.op.gemm_w8a8_smooth_asm>,8,3.0,108.39,116.691,108.39,gemmopt.py:79 gemm_w8a8_smooth
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method lightop.op.dsv41_remap_indices_to_staging>,8,3.0,107.216,115.28,107.216,mqa.py:270 dsv41_remap_indices_to_staging
+1428834,length-524288-v6-layer2-r7,__init__.py:1301 current_stream,8,24.0,106.055,120.51,660.358,cp8_r7.py:253 publish_hip
+1428834,length-524288-v6-layer2-r7,~:0 <built-in method torch.mm>,8,1.0,106.05,106.621,106.05,bf16_fp32.py:134 _linear_bf16_fp32_cublas
+1428834,length-524288-v6-layer2-r7,pynccl_wrapper.py:668 ncclBroadcast,8,2.0,105.235,115.051,112.27,pynccl.py:428 broadcast
+1428834,length-524288-v6-layer2-r7,streams.py:37 __new__,8,24.0,104.101,114.471,172.057,__init__.py:1301 current_stream
+1428834,length-65536-v6-layer2-r7,~:0 <function Event.wait>,8,5.0,427.406,450.092,427.406,streams.py:211 wait
+1428834,length-65536-v6-layer2-r7,distributed_c10d.py:4090 all_gather_into_tensor,8,2.0,312.011,344.052,326.962,c10d_logger.py:80 wrapper
+1428834,length-65536-v6-layer2-r7,module_scope_c2_pair_entry.py:37 prepare,8,1.0,236.537,243.471,1154.02,deepseek_v4_backend.py:3375 _forward_low_ratio_sources_cp
+1428834,length-65536-v6-layer2-r7,jit.py:727 run,8,7.0,204.096,226.132,1148.606,jit.py:402 <lambda>
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method torch._C._nn.linear>,8,2.0,190.385,213.41,190.385,unquant.py:521 apply
+1428834,length-65536-v6-layer2-r7,deepseek_v4.py:2011 _forward_prepare,8,1.0,160.926,189.881,9706.853,deepseek_v4.py:2419 forward
+1428834,length-65536-v6-layer2-r7,a6_live_gate.py:44 launch,8,1.0,159.215,171.291,1539.266,deepseek_v4_backend.py:4276 _low_ratio_index_topk_dense
+1428834,length-65536-v6-layer2-r7,deepseek_v4_backend.py:4276 _low_ratio_index_topk_dense,8,1.0,147.426,152.98,3050.762,r14_attention_live_entry.py:60 forward
+1428834,length-65536-v6-layer2-r7,distributed_c10d.py:4693 all_to_all_single,8,1.0,147.136,152.96,167.356,c10d_logger.py:80 wrapper
+1428834,length-65536-v6-layer2-r7,~:0 <method 'contiguous' of 'torch._C.TensorBase' objects>,8,19.0,143.266,167.291,143.266,deepseek_v4_hip.py:141 q_norm_for_wq_b
+1428834,length-65536-v6-layer2-r7,pynccl_wrapper.py:668 ncclBroadcast,8,2.0,131.856,148.131,133.696,pynccl.py:428 broadcast
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method torch._ops.lmslim.lightop_channel_int8_mm>,8,3.0,131.702,145.192,323.282,_ops.py:1257 __call__
+1428834,length-65536-v6-layer2-r7,deepseek_v4.py:2419 forward,8,1.0,127.976,137.84,12263.783,module.py:1783 _call_impl
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method torch.repeat_interleave>,8,1.0,126.151,182.37,126.151,dsv41_sparse.py:99 token_req_indices
+1428834,length-65536-v6-layer2-r7,cp8_r7_quant.py:15 launch,8,2.0,119.106,126.84,312.616,int8.py:35 per_token_quant_int8
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method lightop.op.gemm_w8a8_smooth_asm>,8,3.0,116.766,125.81,116.766,gemmopt.py:79 gemm_w8a8_smooth
+1428834,length-65536-v6-layer2-r7,deepseek_v4_backend.py:3375 _forward_low_ratio_sources_cp,8,1.0,115.281,117.041,6203.729,r14_attention_m67_live.py:41 run
+1428834,length-65536-v6-layer2-r7,_utils.py:517 _get_device_index,8,20.0,115.24,146.191,332.932,__init__.py:1301 current_stream
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method lightop.op.dsv41_remap_indices_to_staging>,8,3.0,115.24,126.75,115.24,mqa.py:270 dsv41_remap_indices_to_staging
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method torch.mm>,8,1.0,107.25,153.021,107.25,bf16_fp32.py:134 _linear_bf16_fp32_cublas
+1428834,length-65536-v6-layer2-r7,sparse_prefill_utils.py:726 ensure_compressed,8,3.0,105.68,113.841,625.362,a6_live_gate.py:44 launch
+1428834,length-65536-v6-layer2-r7,deepseek_v4_backend.py:3934 _low_ratio_write_group,8,1.0,101.505,107.111,891.279,deepseek_v4_backend.py:3375 _forward_low_ratio_sources_cp
+1428834,length-65536-v6-layer2-r7,module.py:1955 __getattr__,8,69.0,99.625,110.41,99.625,b123_live_hooks.py:102 project
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method io.open>,8,3.0,99.565,105.86,127.73,pathlib.py:1111 open
+1428834,length-65536-v6-layer2-r7,sparse_prefill_utils.py:564 _pack_compact_compressed_ids,8,1.0,98.235,187.49,359.981,sparse_prefill_utils.py:726 ensure_compressed
+1428834,length-65536-v6-layer2-r7,os.py:675 __getitem__,8,46.0,96.456,106.131,194.435,_collections_abc.py:821 get
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method torch.full>,8,2.0,94.011,113.362,94.011,sparse_prefill_utils.py:780 combine_compressed
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method torch.empty>,8,8.0,92.572,97.95,92.572,cp8_r7_quant.py:15 launch
+1428834,length-65536-v6-layer2-r7,compiler.py:350 get_tensor_specialization,8,30.0,88.436,91.701,396.867,~:0 <built-in method triton._C.libtriton.native_specialize_impl>
+1428834,length-65536-v6-layer2-r7,~:0 <built-in method torch._ops.profiler._record_function_enter_new>,8,2.0,84.865,98.46,84.865,_ops.py:1257 __call__

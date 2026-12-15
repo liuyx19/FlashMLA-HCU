@@ -15,6 +15,13 @@ for item in "$@"; do
     case "${item#dense_}" in
         tail) src="$dir/tail.hip"; flags=() ;;
         finish) src="experiments/cp8_fusion/r7/select.hip"; flags=(-DR8_FINISH=1) ;;
+        bins4|bins8|bins16|bins4a|bins8a|bins16a|append)
+            src=experiments/cp8_fusion/r7/select.hip; flags=()
+            if [[ "$item" == bins* ]]; then
+                bins=${item#bins}
+                flags+=("-DR8_BINS=${bins%a}")
+            fi
+            if [[ "$item" == append || "$item" == *a ]]; then flags+=(-DR8_APPEND=1); fi ;;
         safetail) src="$dir/tail.hip"; flags=(-DR8_INTRINSIC=1) ;;
         safejoint) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1) ;;
         dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;

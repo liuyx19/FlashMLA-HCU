@@ -1,0 +1,4 @@
+pmc: FetchSize
+pmc: WriteSize
+pmc: L2CacheHit LDSBankConflict Wavefronts
+kernel: copy16 bf16_fp4_persistent128_q16_kernel prefix_bound select512 expand grouped_mm requant_bf16

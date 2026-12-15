@@ -27,6 +27,9 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
     }
     size_t base=size_t(r)*cap;
     __shared__ unsigned hist[256], prefix, left, count;
+#ifdef R8_BINS
+    __shared__ unsigned local[256][R8_BINS];
+#endif
     if (!t) { prefix=0; left=512; count=0; }
     __syncthreads();
     #pragma unroll
@@ -34,14 +37,34 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
         unsigned higher=pass==0 ? 0u : (~0u<<(32-8*pass));
         int shift=24-8*pass;
         hist[t]=0;
+#ifdef R8_BINS
+        if (pass==0) {
+            #pragma unroll
+            for(int s=0;s<R8_BINS;++s) local[t][s]=0;
+        }
+#endif
         unsigned p=prefix, rem=left;
         __syncthreads();
         for (int j=t;j<len;j+=256) {
             unsigned v=key(values[base+j]);
-            if ((v&higher)==p)
-                atomicAdd(hist+((v>>shift)&255),1u);
+            if ((v&higher)==p) {
+#ifdef R8_BINS
+                if (pass==0) atomicAdd(&local[v>>24][t&(R8_BINS-1)],1u);
+                else
+#endif
+                    atomicAdd(hist+((v>>shift)&255),1u);
+            }
         }
         __syncthreads();
+#ifdef R8_BINS
+        if (pass==0) {
+            unsigned n=0;
+            #pragma unroll
+            for(int s=0;s<R8_BINS;++s) n+=local[t][s];
+            hist[t]=n;
+            __syncthreads();
+        }
+#endif
         if (t<64) {
             // Disjoint buckets, descending unsigned order.
             int hi=255-4*t;
@@ -71,9 +94,22 @@ __global__ __launch_bounds__(256) void select512(const float* values, const int*
 #ifdef R8_FINISH
     __shared__ int scratch[512];
 #endif
+#ifdef R8_APPEND
+    unsigned lane=t&63;
+    for (int chunk=t&~63;chunk<len;chunk+=256) {
+        int j=chunk+lane;
+        bool take=j<len && key(values[base+j])>=prefix;
+        auto mask=__ballot(take);
+        unsigned head=0;
+        if (!lane && mask) head=atomicAdd(&count,unsigned(__popcll(mask)));
+        head=__shfl(head,0);
+        if (take) {
+            unsigned idx=head+__popcll(mask&((1ull<<lane)-1));
+#else
     for (int j=t;j<len;j+=256) {
         if (key(values[base+j])>=prefix) {
             unsigned idx=atomicAdd(&count,1u);
+#endif
             if (idx<512) {
                 out[r*512+idx]=ids[base+j];
 #ifdef R8_FINISH

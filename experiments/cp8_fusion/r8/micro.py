@@ -14,6 +14,7 @@ def convert(job, tag, mode):
         "STRESS": "library T K N cfg unequal trial_ms",
         "DUAL": "T schedule ms",
         "FINISH": "T cap used slot_bytes raw stride old_ms fusion_ms",
+        "SELECT": "T cap used kernel ties ms",
         "FRONT": "T index scratch_bytes separate_ms staged_ms graph_ms",
         "CEIL": "kind CU max_threads ops_or_bytes median_ms fastest_ms median_tera fastest_tera",
         "OCC": "library symbol threads blocks max_threads residency",
@@ -33,7 +34,7 @@ def convert(job, tag, mode):
             assert len(row) == len(columns)+1, line
             records.append(row[1:])
     assert len(records) in {"CEIL":(3,),"OCC":range(5,150),"QSLICE":range(1,193),"PANEL":range(4,48),
-                            "PROBE":(8,16),
+                            "PROBE":(8,16),"SELECT":range(10,101,5),
                             "FRONT":(8,),"FINISH":(15,),"DUAL":(24,),"SWEEP":range(120,210),"BOUNDS":(21,),
                             "STRESS":(42,84),"TAIL":(80,160),"LAYOUT":(4,12),"SCREEN":range(3,256),"GRAPH":(8,),
                             "PIPE":(21,),"STAGE":(9,),"SHARD":(4,),"EXACT":range(6,96)}[tag]
@@ -49,7 +50,7 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("job")
     p.add_argument("tag",choices=["LAYOUT","TAIL","STRESS","SCREEN","GRAPH","PIPE","STAGE","SHARD",
-                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC","QSLICE","PANEL","PROBE"])
+                                 "EXACT","DUAL","SWEEP","BOUNDS","FINISH","FRONT","CEIL","OCC","QSLICE","PANEL","PROBE","SELECT"])
     p.add_argument("mode")
     args=p.parse_args()
     convert(args.job,args.tag,args.mode)
