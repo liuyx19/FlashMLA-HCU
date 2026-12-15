@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 23 时 04 分。F 代码 0200990。已完成正式 warm 1433203 和 clean 1432876 的复算。1432880 为原始基线逐轮清缓存组，作业名带 E，但与 clean 同样在开跑时动态加载 F。等待完成后核对配置及所有哈希。
+2026-12-15 23 时 43 分。代码 0200990。F 已完成三组正式配对 warm 1433203、clean 1432876、baseline 1432880 和全部交叉核验。后两组作业名带 E，但在开跑时实际加载 F。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 用 ablate.py 收取 1433871 lt、1433908 ltgraph（均为 clean）及 1433994 postpone（warm）。1434040 和 1434054 分别为设备轨迹和计数。交付前按报告三组交叉核对、导出迭代、重采样、更新总表与恢复状态。
+3. 1433871 lt clean、1434040 和 1434126 已核验。继续收集 1433908 ltgraph clean、1433994 postpone warm 和 1434150 lt warm，判断保留配方或继续迭代。
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126,1434150 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -437,3 +437,14 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - 1434054 因指定节点长时间排队，放宽了可选节点。在 a02r4n08 上两次 512 MiB 复制计数为读 8.31、6.56 KiB，写均为 256 MiB。1434094 在 a02r1n09 上为读 6.13、8.13 KiB，写约 256 MiB。两项的三次集合检查均通过，计数均整组弃用。1434126 在先前通过校准的 a02r1n12 上重新申请一张卡。
 - 1433965、1434032、1434033 分别为 8 例原始基线 SWA、Full、Reuse，各有 64 份逐卡记录，有限性和状态通过。L24 实际形状按 T=1、3、16 划分，正式 warm 在三个子集的降幅分别为 20.44%、16.93%、28.49%。
+
+### 大行分配器专项检查
+
+- [1433871](cp8-r8-ab-lt-clean.csv) 的 9 例在逐轮清缓存下关闭 LT 后，使用 R7 的 Triton 展开和按形状复用的 Q 缓冲。由关到开时，R7 为 155.582 → 156.170 ms，候选为 134.598 → 143.390 ms，扣除 R7 的差异后净增 8.205 ms。九例每例净慢 0.759 至 1.037 ms。每例开启时 56 次 lt_qb，关闭时 56 次 cached_qb。配置均为 clean，未设置 KEEP_CACHE。1434150 在同一个 build/r8twin 做保留缓存消融，顺序 on off，在 9 例基础上补 130000 与 260000 的 L2。
+- 1433994 的启动日志已核对 cp8_r8_prefetch.py 的哈希为 8e132939 开头的修正版。
+
+### F 的三组全量验收
+
+- [原始清缓存](cp8-r8-baseline.csv) 1432880 的 JobIDRaw 为 1433965 1434032 1434033 1434092 1434118 1434152 1434153 1432880，864.993 → 535.222 ms，降 38.12%，64/64，575/576。两侧第 0 页异常各 4 次。262147 的有效行和补齐行复查见[逐卡结果](cp8-r8-ranks-baseline.csv)及报告。
+- release.py 三组 1536 份 JSON、35 项标识一致，[核验清单](cp8-r8-release.json)。iterations.py 导出 [1728 对](cp8-r8-iterations.csv)，stability.py 用逐卡数据和离线表复算 [5000 次重采样](cp8-r8-stability.csv)，cmp 一致。
+- 1434040 使用 aligned.table("1434040","F") 导出 [F 设备轨迹](cp8-r8-aligned-F-cost.csv) 与[通信明细](cp8-r8-aligned-F-collectives.csv)。[1434126](cp8-r8-pmcF.csv) 用 bench.sbatch counters F 在 a02r1n12 完成三轮，校准通过。pmc.py 1434126 docs/results/cp8-r8-pmcF.csv --split 可复算。
