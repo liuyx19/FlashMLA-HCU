@@ -64,6 +64,37 @@ void prefix_bound(const float *prefix, const int *ks, const int *ke, float *boun
     }
     __syncthreads();
     unsigned limit=hi;
+#ifdef R8_REFINE
+    // Saturated edge buckets can cover both signs. Resolve those rows using
+    // the same two most significant bytes as the original R7 histogram.
+    if (limit==ordered(-INFINITY) || int(limit>>16)==base+bins-1) {
+        __shared__ unsigned left;
+        __syncthreads();
+        if (!t) { left=512; hi=0; }
+        #pragma unroll
+        for (int pass=0;pass<2;++pass) {
+            hist[0][t]=0;
+            __syncthreads();
+            for (int j=t;j<n;j+=256) {
+                unsigned key=ordered(prefix[j]);
+                if (!pass || (key&0xff000000u)==hi)
+                    atomicAdd(&hist[0][(key>>(24-pass*8))&255],1u);
+            }
+            __syncthreads();
+            if (!t) {
+                for (int b=255;b>=0;--b) {
+                    if (left<=hist[0][b]) {
+                        hi|=unsigned(b)<<(24-pass*8);
+                        break;
+                    }
+                    left-=hist[0][b];
+                }
+            }
+            __syncthreads();
+        }
+        limit=hi;
+    }
+#endif
     if (!t) bounds[row]=__uint_as_float(limit^((limit>>31)?0x80000000u:~0u));
     for (int j=t;j<n;j+=256) {
         float x=prefix[j];

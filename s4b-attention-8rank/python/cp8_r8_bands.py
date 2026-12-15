@@ -18,7 +18,7 @@ def screen(weights, tail, original):
     kind = r8.options.get("CP8_R8_SCORE")
     if not kind:
         return original
-    if kind not in ("raw_w","pack_w","bin_w"):
+    if kind not in ("raw_w","pack_w","bin_w","refine_w"):
         raise ValueError(kind)
     api = r8.library(kind+("_tails" if tail else ""),"r7_compact",12,6)
     def packed(q,k,sf,w,*rest):
@@ -35,6 +35,9 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
             offset, step, counts, unbanded=False):
     mid_mode = r8.options.get("CP8_R8_MEDIUM")
     medium = (mid_mode=="32" and width==32768) or (mid_mode=="1" and width in (32768,65536))
+    exact_mid = (mid_mode=="range" and unbanded and 32768<=width<=65536
+                 and 2048<=offset<=4096 and width%4==0)
+    medium |= exact_mid
     if not r8.active or (not medium and width not in (130000,131072,262144)):
         return False
     from r14_attention_m19_live import launcher, spans
@@ -54,9 +57,11 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         check_range(q,k,sf,weights)
     if not (1 if medium else 2) <= len(bands) <= 4:
         return False
-    tail = width==130000
-    if any(not (b-a in (1908,1920) if tail else (b-a,width,width) in cp8_r5.plans)
-           for a,b in bands):
+    tail = width==130000 or bool(exact_mid and (width%128 or offset%32))
+    if not exact_mid and any(not (b-a in (1908,1920) if tail else (b-a,width,width) in cp8_r5.plans)
+                             for a,b in bands):
+        return False
+    if exact_mid and bands!=[(0,offset)]:
         return False
     reference_bands=bands
     joined=r8.options.get("CP8_R8_JOIN") and not medium
@@ -88,7 +93,9 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
 
     for a,b in bands:
         sl = slice(a,b)
-        if joined:
+        if exact_mid:
+            split,order = cp8_r5.plans.get((b-a,width,width),(16,0))
+        elif joined:
             split,order = (int(r8.options["CP8_R8_JOIN"]),int(width==262144))
         else:
             split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
@@ -104,6 +111,8 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
         stream.wait_event(queue[-1][-1])
     info = torch.stack([status[:2] for _,_,_,status,_ in queue]).tolist()
     if any(code and not (code==8 and 0<count<=32) for code,count in info):
+        if cp8_fusion.audit:
+            print("R8_REJECT",width,info,flush=True)
         r8.hits.append("batch_fallback")
         return False
     for (sl,inputs,out,status,_),(code,count) in zip(queue,info):
@@ -134,7 +143,7 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                 from r14_attention_m13_live import select
                 m=len(out)
                 dense=torch.empty((m,width),device=q.device,dtype=torch.float32)
-                split,order=cp8_r5.plans[(m,width,width)]
+                split,order=cp8_r5.plans.get((m,width,width),(16,0))
                 rc=base.prefix_score(*[x.data_ptr() for x in (*inputs,dense)],
                                      m,width,width,split,order,stream.cuda_stream)
                 if rc:

@@ -27,3 +27,25 @@ extern "C" int r8_index(const I2* x,const I2* w,const float* sx,const float* sw,
     if (m<1 || m>16) return -1;
     return choose<1280,4096,false>(x,w,sx,sw,out,nullptr,nullptr,m,1,stream);
 }
+
+#ifdef R8_DUAL
+extern "C" int r8_dual(const I2* x,const I2* w,const float* sx,const float* sw,
+                       hip_bfloat16* out,const int64_t* p,const float* f,
+                       const I2* kw,const float* ksw,hip_bfloat16* kz,
+                       int m,int cfg,hipStream_t s) {
+    if (m<1 || m>16 || !p || !f || !kw || !ksw || !kz) return -1;
+    if (cfg==0) {
+        int rc=choose<1280,32768,true>(x,w,sx,sw,out,p,f,m,3,s);
+        if (rc) return rc;
+        return choose<1280,4096,false>(x,kw,sx,ksw,kz,nullptr,nullptr,m,1,s);
+    }
+    if (cfg==1)
+        tail_mm<1280,32768,8,1,true,true><<<2304,512,0,s>>>(x,w,sx,sw,out,p,f,m,kw,ksw,kz);
+    else if (cfg==2)
+        tail_mm<1280,32768,4,2,true,true><<<2304,256,0,s>>>(x,w,sx,sw,out,p,f,m,kw,ksw,kz);
+    else if (cfg==3)
+        tail_mm<1280,32768,2,4,true,true><<<2304,128,0,s>>>(x,w,sx,sw,out,p,f,m,kw,ksw,kz);
+    else return -2;
+    return hipGetLastError();
+}
+#endif

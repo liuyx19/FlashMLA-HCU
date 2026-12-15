@@ -8,6 +8,41 @@ from sglang.srt.layers.fused_rms_quant import Int8PerTokenInput
 from sglang.srt.layers.quantization.compressed_tensors import quant_ops
 
 operand = ContextVar("r8_index_operand",default=None)
+joint = ContextVar("r8_joint_query",default=None)
+
+
+def launch(layer,pair,slot):
+    q,w,a,s=layer.wq_b,layer.indexer.wq_b,pair.q,pair.scale
+    p,table=slot["positions"],layer.freqs_cis
+    t=len(a)
+    if (not 1<=t<=16 or a.shape!=(t,1280) or s.numel()!=t or layer.q_head_norm
+            or not eligible(w,1280,4096) or not eligible(q,1280,32768)
+            or a.dtype!=torch.int8 or s.dtype!=torch.float32 or a.data_ptr()%8
+            or not a.is_contiguous() or not s.is_contiguous()
+            or not isinstance(p,torch.Tensor) or p.dtype!=torch.int64 or p.shape!=(t,)
+            or not p.is_contiguous() or table.dtype!=torch.complex64
+            or not table.is_contiguous() or table.shape[1:]!=(32,)
+            or layer.n_local_heads!=64 or layer.head_dim!=512 or layer.qk_rope_head_dim!=64
+            or any(x.device!=a.device for x in (p,s,table,q.weight,w.weight))):
+        return
+    y=a.new_empty((t,64,512),dtype=torch.bfloat16)
+    z=a.new_empty((t,4096),dtype=torch.bfloat16)
+    rc=r8.library("dual","r8_dual",10,2)(
+        a.data_ptr(),q.weight.data_ptr(),s.data_ptr(),q.weight_scale.data_ptr(),
+        y.data_ptr(),p.data_ptr(),table.data_ptr(),w.weight.data_ptr(),w.weight_scale.data_ptr(),
+        z.data_ptr(),t,int(r8.options["CP8_R8_DUAL"]),torch.cuda.current_stream().cuda_stream)
+    if rc:
+        raise RuntimeError(("dual",rc))
+    slot.update(query=y,index=z,owner=layer,pair=pair)
+
+
+def take(layer,raw,pos):
+    d=joint.get()
+    if (not d or d.get("owner") is not layer or d.get("pair") is not raw
+            or d["positions"] is not pos or "query" not in d):
+        return None
+    r8.hits.append("dual_q")
+    return d.pop("query")
 
 
 def install(layer):
@@ -23,19 +58,27 @@ def install(layer):
                     (r8.options["CP8_R8_INDEX"]=="tail" and
                      len(kwargs["x"] if "x" in kwargs else args[0])>16)):
                 return run(self,*args,**kwargs)
-            token=operand.set(None)
+            token=operand.set(False)
+            dual=r8.options.get("CP8_R8_DUAL")
+            if dual:
+                pos=kwargs.get("positions",args[1] if len(args)>1 else None)
+                before=joint.set({"positions":pos})
             try:
                 return run(self,*args,**kwargs)
             finally:
+                if dual:
+                    joint.reset(before)
                 operand.reset(token)
         cls.forward=scoped
         def normalize(self,x):
             y, pair = norm(self,x)
-            if (r8.active and self.indexer is not None and isinstance(pair,Int8PerTokenInput)
+            if (r8.active and operand.get() is not None and self.indexer is not None and isinstance(pair,Int8PerTokenInput)
                     and (r8.options["CP8_R8_INDEX"]!="tail" or len(y)<=16)
                     and pair.x is y and 1<=len(y)<=4096
                     and not torch.cuda.is_current_stream_capturing()):
                 operand.set((id(self.indexer.wq_b),pair))
+                if joint.get() is not None:
+                    launch(self,pair,joint.get())
             return y,pair
         normalize._r8_share=True
         cls._normalize_q_lora=normalize
@@ -48,7 +91,7 @@ def install(layer):
             return old(self,*args,**kwargs)
         x=args[0]
         data=operand.get()
-        if data is None or data[0]!=id(self) or not eligible(self,1280,4096):
+        if not data or data[0]!=id(self) or not eligible(self,1280,4096):
             return old(self,x)
         pair=data[1]
         if (not isinstance(x,torch.Tensor) or not 1<=len(x)<=len(pair.x)
@@ -66,7 +109,11 @@ def install(layer):
         mode=r8.options["CP8_R8_INDEX"]
         if mode=="small" and len(x)>16:
             return old(self,x)
-        if len(x)<=16 and mode in ("hip","tail") and a.data_ptr()%8==0:
+        d=joint.get()
+        if d and d.get("pair") is pair and "index" in d:
+            z=d.pop("index")[:len(x)]
+            r8.hits.append("dual_index")
+        elif len(x)<=16 and mode in ("hip","tail") and a.data_ptr()%8==0:
             z=x.new_empty((len(x),4096))
             rc=r8.library("joint","r8_index",5,1)(
                 a.data_ptr(),self.weight.data_ptr(),s.data_ptr(),self.weight_scale.data_ptr(),

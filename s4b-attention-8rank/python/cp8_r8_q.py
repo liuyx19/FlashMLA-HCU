@@ -43,7 +43,13 @@ def install(cls):
         if (not a.is_contiguous() or a.shape!=q.shape or a.dtype!=torch.int8 or
                 not sx.is_contiguous() or sx.numel()!=t or sx.dtype!=torch.float32):
             return old(self, raw, positions, q_out)
-        if r8.options["CP8_R8_Q"]=="hip":
+        out=None
+        if r8.options.get("CP8_R8_DUAL"):
+            from cp8_r8_index import take
+            out=take(self,raw,positions)
+        if out is not None:
+            pass
+        elif r8.options["CP8_R8_Q"]=="hip":
             from cp8_r8_proj import small
             out=small(a,w.t(),sx,sw,3,positions,table).view(t,64,512)
         else:

@@ -21,7 +21,7 @@ def transform(source):
     if os.getenv("CP8_R8_MEDIUM"):
         anchor='            score_arena = create_score_scope('
         assert body.count(anchor)==1
-        body=body.replace(anchor,'''            if (requested_width in (32768,65536) and candidate_blocks is None
+        body=body.replace(anchor,'''            if (32768<=requested_width<=65536 and candidate_blocks is None
                     and indexer.index_topk==512 and not indexer.uses_candidates
                     and not indexer.is_candidate_source and len(q_lens_cpu)==1):
                 import cp8_r7

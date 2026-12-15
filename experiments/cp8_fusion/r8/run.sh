@@ -33,6 +33,10 @@ case "${CP8_R8_TEST:-warm}" in
 esac
 if [[ "${CP8_R8_TRACE:-}" == kv ]]; then
     export CP8_R7_KV=1
+elif [[ "${CP8_R8_TRACE:-}" == tail ]]; then
+    export CP8_TAIL=1
+elif [[ "${CP8_R8_TRACE:-}" == stress ]]; then
+    export CP8_R7_STRESS_ALL=1 CP8_R7_STRESS=12
 fi
 git rev-parse HEAD
 source experiments/cp8_fusion/run.sbatch

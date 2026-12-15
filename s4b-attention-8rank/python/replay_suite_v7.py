@@ -125,10 +125,15 @@ def count_source_flash(spec, values):
  if os.getenv("CP8_PACK_CHECK") and i == args.warmup:
   cp8_r4.pending=(native_flash_invoke,spec,values,result)
  if tail is not None:
-  tail.check(values,result)
+  # The packed path returns a handle. Probe native attention twice on the
+  # identical tensors, leaving its outputs out of the actual model path.
+  probe=native_flash_invoke(spec,values) if os.getenv("CP8_R8_TRACE")=="tail" else result
+  tail.check(values,probe)
   again=native_flash_invoke(spec,values)
-  tail.data['same_input']=[int((a!=b).sum()) for a,b in zip(result,again)]
-  tail.data['row_delta']=(result[0].float()-tail.first['attention'].float()).abs().flatten(1).amax(1).tolist()
+  tail.data['same_input']=[int((a!=b).sum()) for a,b in zip(probe,again)]
+  tail.data['row_delta']=(probe[0].float()-tail.first['attention'].float()).abs().flatten(1).amax(1).tolist()
+  if os.getenv("CP8_R8_TRACE")=="tail":
+   tail.data['same_rows']=(probe[0]!=again[0]).flatten(1).any(1).tolist()
  source_flash_calls+=1
  return result
 flash.invoke=count_source_flash

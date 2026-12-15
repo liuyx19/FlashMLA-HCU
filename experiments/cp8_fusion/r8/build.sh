@@ -16,11 +16,22 @@ for item in "$@"; do
         tail) src="$dir/tail.hip"; flags=() ;;
         safetail) src="$dir/tail.hip"; flags=(-DR8_INTRINSIC=1) ;;
         safejoint) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1) ;;
+        dual) src="$dir/joint.hip"; flags=(-DR8_INTRINSIC=1 -DR8_DUAL=1) ;;
         fp8) src="$dir/fp8.hip"; flags=() ;;
         exact) src="$dir/exact.hip"; flags=() ;;
         intrinsic) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1) ;;
         d2l) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1) ;;
         bucket) src="$dir/exact.hip"; flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1) ;;
+        bucketz|bucketd|bucketdz|bucketu|bucketu2)
+            src="$dir/exact.hip"
+            flags=(-DR8_INTRINSIC=1 -DR8_D2L=1 -DR8_BUCKET=1)
+            case "$item" in
+                bucketz) flags+=(-DR8_ZERO=1) ;;
+                bucketd) flags+=(-DR8_DELAY=1) ;;
+                bucketdz) flags+=(-DR8_DELAY=1 -DR8_ZERO=1) ;;
+                bucketu) flags+=(-DR8_DELAY=1 -DR8_ZERO=1 -DR8_UNROLL=2) ;;
+                bucketu2) flags+=(-DR8_ZERO=1 -DR8_UNROLL=2) ;;
+            esac ;;
         joint) src="$dir/joint.hip"; flags=() ;;
         split) src="$dir/joint.hip"; flags=(-DR8_SPLIT=1) ;;
         raw) flags+=(-DR8_RAW=1) ;;
@@ -44,6 +55,9 @@ for item in "$@"; do
             esac ;;
         pack_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR7_TAILS=1) ;;
         bin_w_tails) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR7_TAILS=1) ;;
+        refine_w|refine_w_tails)
+            flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_STATUS=1 -DR8_PACK=1 -DR8_BOUND=1 -DR8_REFINE=1)
+            [[ "$item" == *_tails ]] && flags+=(-DR7_TAILS=1) ;;
         limit_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVES=3) ;;
         size_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVES=4) ;;
         wave_w) flags+=(-DR8_RAW=1 -DR8_W=1 -DR8_WAVE=1) ;;

@@ -5,14 +5,17 @@
 using I2 = int __attribute__((ext_vector_type(2)));
 using I4 = int __attribute__((ext_vector_type(4)));
 
-template<int K, int N, int Waves, int Unroll, bool Rotate>
+template<int K, int N, int Waves, int Unroll, bool Rotate, bool Dual=false>
 __global__ __launch_bounds__(Waves*64)
 void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
              const float* __restrict__ sx, const float* __restrict__ sw,
-             hip_bfloat16* __restrict__ out, const int64_t* pos, const float* f, int m) {
+             hip_bfloat16* __restrict__ out, const int64_t* pos, const float* f, int m,
+             const I2* kw=nullptr,const float* ksw=nullptr,hip_bfloat16* kz=nullptr) {
     constexpr int Groups = K==4096 ? 8 : 1;
     const int lane = threadIdx.x%64, wave = threadIdx.x/64;
-    const int c = blockIdx.x*16 + lane%16;
+    const bool index=Dual && blockIdx.x>=N/16;
+    const int c = blockIdx.x*16 + lane%16 - (index?N:0);
+    if (index) { w=kw; sw=ksw; out=kz; }
     const int group = Groups==8 ? c/1024 : 0;
     const int row = (lane%16 < m) ? lane%16 : 0;
     constexpr int pitch = K/8;
@@ -56,7 +59,7 @@ void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
             float scale = sx[r*Groups+group];
             hip_bfloat16 y(K==8192 ? float(sum[j])*(scale*sc) : (float(sum[j])*scale)*sc);
             if constexpr (Rotate) {
-                if ((c&511)>=448) {
+                if (!index && (c&511)>=448) {
                     const float* cs=f+pos[r]*64+(c&62);
                     float v=float(y);
                     float other=__shfl_xor(v,1);
@@ -68,7 +71,7 @@ void tail_mm(const I2* __restrict__ x, const I2* __restrict__ w,
                 out[c<1280 ? r*1280+c : (m*1280+r*512+c-1280)]=y;
             else
 #endif
-                out[r*N+c]=y;
+                out[r*(index?4096:N)+c]=y;
         }
     }
     return;

@@ -90,12 +90,15 @@ def hook_qa(cls,mode):
     if cls.__dict__.get("_r8_qa_installed",False):
         return
 
-    def qa(self,x,*args,**kwargs):
-        if (not r8.active or args or kwargs or not isinstance(x,torch.Tensor)
+    def qa(self,*args,**kwargs):
+        if not r8.active or len(args)!=1 or kwargs:
+            return prev(self,*args,**kwargs)
+        x=args[0]
+        if (not isinstance(x,torch.Tensor)
                 or x.ndim!=2 or not 1<=len(x)<=16 or x.shape[1]!=5120
                 or x.dtype!=torch.bfloat16 or not x.is_contiguous()
                 or not eligible(self,5120,1792)):
-            return prev(self,x,*args,**kwargs)
+            return prev(self,x)
         if mode=="joint" and not x.data_ptr()%8:
             a=cp8_r7.empty("qa8",x.shape,x.device,torch.int8)
             sx=cp8_r7.empty("qa8_s",(len(x),1),x.device,torch.float32)

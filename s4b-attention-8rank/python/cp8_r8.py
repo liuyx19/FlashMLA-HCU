@@ -52,6 +52,9 @@ def striped(args):
 
 
 def bind(layer):
+    if options.get("CP8_R8_AHEAD"):
+        import cp8_r8_prep
+        cp8_r8_prep.install(layer)
     if options.get("CP8_R8_SPARSE"):
         import cp8_r8_sparse
         cp8_r8_sparse.install()

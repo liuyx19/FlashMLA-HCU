@@ -3,6 +3,7 @@
 #include <hip/hip_runtime.h>
 #include <cstdint>
 #include <climits>
+#include <type_traits>
 using I2=int __attribute__((ext_vector_type(2)));
 using I4=int __attribute__((ext_vector_type(4)));
 using F4=float __attribute__((ext_vector_type(4)));
@@ -142,22 +143,7 @@ __global__ __launch_bounds__(256) void exact_kernel(
         asm volatile("s_waitcnt vmcnt(0)" ::: "memory");
 #endif
         __syncthreads();
-        #pragma unroll 1
-        for (int h=0;h<32;++h) {
-            float weights[2]={wt[h*32],wt[h*32+16]};
-            if (h<31) issue(h+1);
-            I4 dot[2][2]={};
-            dot32(shared[h&1],b,dot);
-            if (mask&(1u<<h)) {
-                I4 extra[2][2]={};
-                dot32(rem+h*512,b,extra);
-                #pragma unroll
-                for (int i=0;i<2;i++) {
-                    #pragma unroll
-                    for (int j=0;j<2;j++) dot[i][j]=dot[i][j]*8+extra[i][j];
-                    weights[i]*=0.125f;
-                }
-            }
+        auto update = [&](const I4 (&dot)[2][2],const float (&weights)[2]) {
             #pragma unroll
             for (int i=0;i<2;i++) {
                 #pragma unroll
@@ -167,11 +153,58 @@ __global__ __launch_bounds__(256) void exact_kernel(
                         sum[i][j][r]=fmaf(float(max(0,dot[i][j][r])),weights[i],sum[i][j][r]);
                 }
             }
+        };
+        auto compute = [&](auto active) {
+#ifdef R8_DELAY
+        I4 prev[2][2]={};
+        float prior[2]={};
+#endif
+#ifndef R8_UNROLL
+#define R8_UNROLL 1
+#endif
+        #pragma unroll R8_UNROLL
+        for (int h=0;h<32;++h) {
+            float weights[2]={wt[h*32],wt[h*32+16]};
+            if (h<31) issue(h+1);
+            I4 dot[2][2]={};
+            dot32(shared[h&1],b,dot);
+#ifdef R8_DELAY
+            update(prev,prior);
+#endif
+            if (decltype(active)::value && (mask&(1u<<h))) {
+                I4 extra[2][2]={};
+                dot32(rem+h*512,b,extra);
+                #pragma unroll
+                for (int i=0;i<2;i++) {
+                    #pragma unroll
+                    for (int j=0;j<2;j++) dot[i][j]=dot[i][j]*8+extra[i][j];
+                    weights[i]*=0.125f;
+                }
+            }
+#ifdef R8_DELAY
+            #pragma unroll
+            for (int i=0;i<2;i++) {
+                prior[i]=weights[i];
+                #pragma unroll
+                for (int j=0;j<2;j++) prev[i][j]=dot[i][j];
+            }
+#else
+            update(dot,weights);
+#endif
 #ifdef R8_D2L
             asm volatile("s_waitcnt vmcnt(0) lgkmcnt(0)" ::: "memory");
 #endif
             __syncthreads();
         }
+#ifdef R8_DELAY
+        update(prev,prior);
+#endif
+        };
+#ifdef R8_ZERO
+        if (!mask) compute(std::false_type{});
+        else
+#endif
+            compute(std::true_type{});
         #pragma unroll
         for (int j=0;j<2;j++) {
             #pragma unroll

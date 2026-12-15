@@ -32,7 +32,7 @@ def test(m,n,shards,mode,rate):
         encode=function(f"build/libr8_{name}.so","r8_encode",11,2)
         score=function(f"build/libr8_{name}.so","r8_exact",8,3)
         flags=mask[:m//32]
-        if name=="bucket":
+        if name.startswith("bucket"):
             new_q,new_r=map(torch.empty_like,(a,rem))
             new_w=torch.empty_like(ew)
             flags=torch.empty_like(flags)
@@ -42,11 +42,11 @@ def test(m,n,shards,mode,rate):
             sorted_score=function(f"build/libr8_{name}.so","r8_sorted",9,3)
         def pack():
             invoke(encode,[q,k,sf,w,a,rem,b,ew,ek,mask,flag],[m,n])
-            if name=="bucket":
+            if name.startswith("bucket"):
                 order.copy_(torch.argsort(keys))
                 invoke(sort_rows,[a,rem,ew,keys,new_q,new_r,new_w,flags,order],[m])
         def call():
-            if name=="bucket":
+            if name.startswith("bucket"):
                 invoke(sorted_score,[new_q,new_r,b,new_w,ek,flags,stop,output,order],[m,n,shards])
             else:
                 invoke(score,[a,rem,b,ew,ek,mask,stop,output],[m,n,shards])
