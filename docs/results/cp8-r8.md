@@ -2,9 +2,9 @@
 
 分支 `opt/cp8-fusion-r8` 从 `origin/opt/cp8-fusion-r7` 的 `f5d1fdfa2e0619eeda96a115349d4e601435bdb8` 开始。运行目录为 `FlashMLA-HCU/build/8rank-baseline/source`。对照是 `CP8_VARIANT=r7final` 对应的 [R7 配方](../../experiments/cp8_fusion/r7/recipe.sh)，原始对照为 `2bfb081f1e461320a2ea4d317ddbff15bf2ccd7d`。所有测试沿用冻结的原始库与抽取的运行环境。详细过程、未采纳的代码和原始作业号见 [实验日志](cp8-r8-log.md)。
 
-## 验收结论
+## 候选 F 的阶段验收
 
-发布配方 F 对应代码提交 `0200990`。在[保留缓存的 64 例](cp8-r8-warm.csv)中，单次模块耗时的逐例中位数合计由 **552.696 降至 488.581 ms**，节省 64.115 ms，降幅 **11.60%**，对应 1.131 倍。64 例的中位数全部改善，576 对正式轮次中 560 对更快。整体和 Reindexer 达到基本目标。Full 长序列降幅 **14.46%**，距 15% 还差 0.54 个百分点，按同组 R7 耗时还需节省 0.834 ms。三项均未达到挑战目标。
+候选 F 对应代码提交 `0200990`。在[保留缓存的 64 例](cp8-r8-warm.csv)中，单次模块耗时的逐例中位数合计由 **552.696 降至 488.581 ms**，节省 64.115 ms，降幅 **11.60%**，对应 1.131 倍。64 例的中位数全部改善，576 对正式轮次中 560 对更快。整体和 Reindexer 达到基本目标。Full 长序列降幅 **14.46%**，距 15% 还差 0.54 个百分点，按同组 R7 耗时还需节省 0.834 ms。三项均未达到挑战目标。
 
 ### R7 对比与保留缓存
 
@@ -97,8 +97,8 @@ flowchart LR
   I --> S
   C --> G["压缩 KV 广播"]
   K --> W["SWA 广播"]
-  S --> P["逻辑列号与物理页映射"]
-  P --> D["KV 收集与解量化"]
+  S --> P["当前请求的状态检查、精确修复和页发布"]
+  P --> D["映射到暂存页、KV 收集与解量化"]
   G -.-> D
   W -.-> D
   B --> H["③ 稀疏 Attention"]
@@ -109,7 +109,7 @@ flowchart LR
   Q --> V["⑤ WoB · BF16 hidden"]
 ```
 
-### 单独运行检查
+### F 单独运行检查
 
 [1433215](cp8-r8-standalone.csv) 通过 `CP8_VARIANT=r8final` 单独运行 6 个真实请求层组合。覆盖四种模式、非 CP 短尾和最长 Full，计时轮各卡均无持久状态异常。小行命中前段图和联合输出，最长 Full 命中 hipBLASLt、稳定桶内顺序、双位置列号恢复和直接通信。单独计时没有同节点 R7 对照，不能与其他组的独立版本拼接求加速。
 
@@ -118,11 +118,13 @@ flowchart LR
 [逐轮导出](../../experiments/cp8_fusion/r8/iterations.py) 保留两版的执行先后、GPU 及墙钟计时各自的八卡最大值、对应 rank。导出时应在集群上执行第一行。离开集群后只用三组逐例 CSV、逐轮表和脚本就能执行第二行。离线重算不能替代原始逐卡输出、运行库和设备状态的核验。
 
 ```bash
-python3 "$D/iterations.py" docs/results/cp8-r8-{warm,clean,baseline}.csv --save docs/results/cp8-r8-iterations.csv
-python3 "$D/stability.py" docs/results/cp8-r8-{warm,clean,baseline}.csv --iterations docs/results/cp8-r8-iterations.csv --draws 5000 --save build/r8-offline.csv
+python3 "$D/iterations.py" docs/results/cp8-r8-{warm,clean,baseline}G.csv --save docs/results/cp8-r8-iterationsG.csv
+python3 "$D/stability.py" docs/results/cp8-r8-{warm,clean,baseline}G.csv --iterations docs/results/cp8-r8-iterationsG.csv --draws 5000 --save build/r8-offline.csv
 ```
 
-### 独立构建
+### 独立构建与一致性
+
+G 对应提交 `8a5365f`。[独立重建](cp8-r8-rebuildG.csv) 使用 git archive 导出同一版本的 api、kernels、build.sh、experiments/cp8_fusion 和 s4b-attention-8rank，复用原依赖。24 个库的 158 个设备核全部通过代码段和元数据比对，23 个库全文件一致。新增 `handoff` 包含原始修复内核和主机状态处理。与 F 一样，`stable_csa` 的全文件哈希随构建目录变化。
 
 从 c918d05 另行导出源码到 `build/r8rebuildf`，使用同一份 kerutils、HYTLASS 和 DTK 编译 23 个发布库。[重建比对](cp8-r8-rebuild.csv) 中 22 个库全文件 SHA256 相同。对所有库提取 gfx936 的设备代码段，逐库哈希一致。共 156 个设备核的资源和静态指令统计一致。`stable_csa` 的只读字符串集合差别为 `phase1.cuh` 的绝对构建路径，主机代码段以及符号和调试段也有字节差异，不能声称全文件可逐位复现。验收使用原计时库。本次重建没有覆盖原库。对独立目录可用 [rebuild.py](../../experiments/cp8_fusion/r8/rebuild.py) 加构建输出目录参数复查。
 
@@ -133,7 +135,7 @@ SWA 只读局部窗口，跳过压缩和 Indexer。Full 生产当前层压缩状
 |环节|T 为 1 至 16 的专用路径|大行与通用路径|
 |---|---|---|
 |① WqA、KV、RMSNorm、Quant|[手写 HIP](../../experiments/cp8_fusion/r8/front.hip) 动态绑定输入、INT8 权重和尺度。一次局部图发射包括行量化、联合 5120→1792 投影、拆分及 Lightop 的 `rms_norm_dynamic_per_token_quant_sglang`。非 CP 写缓存路径保留所需的原始拼接。|沿用 R7 手写 HIP 行量化。SGLang 的 `triton_scaled_mm` 优先调用 `torch.ops.lmslim.lightop_channel_int8_mm`，转到 Lightop `gemm_w8a8_smooth` 和汇编 GEMM，能力检查不通过时走 Triton。Q 部分用 [Lightop 原算子与可复用缓冲](../../s4b-attention-8rank/python/cp8_r8_rms.py)。|
-|② WqB 与 RoPE|[局部 HIP Graph](../../s4b-attention-8rank/python/cp8_r8_graph.py) 的后半段使用手写 HIP 1280→32768，按 BF16 舍入后旋转每头尾部 64 维。需要时同次提交 1280→4096 Index Q，复用 Q 的 INT8 和尺度。|[手写 Triton expand](../../s4b-attention-8rank/python/cp8_query.py) 融合 GEMM、缩放与 RoPE。发布配方在 T≥3072 且布局满足条件时改用 [hipBLASLt 缩放 GEMM 加独立 Triton RoPE](../../s4b-attention-8rank/python/cp8_r8_lt.py)。T≥1026 时符合要求的主 Q 在副流提前发射。|
+|② WqB 与 RoPE|[局部 HIP Graph](../../s4b-attention-8rank/python/cp8_r8_graph.py) 的后半段使用手写 HIP 1280→32768，按 BF16 舍入后旋转每头尾部 64 维。需要时同次提交 1280→4096 Index Q，复用 Q 的 INT8 和尺度。|[手写 Triton expand](../../s4b-attention-8rank/python/cp8_query.py) 融合 GEMM、缩放与 RoPE。G 默认使用融合的 Triton 入口。早期候选 F 在 T≥3072 且布局满足条件时改用 [hipBLASLt 缩放 GEMM 加独立 Triton RoPE](../../s4b-attention-8rank/python/cp8_r8_lt.py)。T≥1026 时符合要求的主 Q 在副流提前发射。|
 |③ Attention、逆 RoPE、Quant|原生稀疏 Attention，保留原窗口、掩码、Softmax、sink 和值累加规则。L24 在单请求且已有候选块时调用 [Lightop 原生准备、分页打分、ragged Top-K 和写回](../../s4b-attention-8rank/python/cp8_r8_sparse.py)。逆 RoPE、分组量化由原打包路径承担。|[gfx93 FlashMLA 手写 HIP 模板](../../kernels/gfx93/prefill/sparse/phase1.cuh) 在符合条件的 128 或 640 槽位路径使用 [R7 融合末端](../../s4b-attention-8rank/python/cp8_r4.py)。逆 RoPE 后按每组 4096 列产出 INT8 和尺度。640 槽位可改用 wave 投票和前缀计数确定同桶内次序。|
 |④ WoA 与 Requant|[手写 HIP](../../experiments/cp8_fusion/r8/joint.hip) 分 8 组做 4096→1024，保留 BF16 结果，再对整行 8192 列求尺度并重量化。|[手写 Triton grouped_mm](../../s4b-attention-8rank/python/cp8_fusion.py) 仍执行 8 个组。T≥1024 用 Triton `requant_bf16`，中等行数走逐行量化入口。缓存已编译的调用参数与工作区。|
 |⑤ WoB|[联合原生入口](../../s4b-attention-8rank/python/cp8_r8_joint.py) 把④及手写 HIP 8192→5120 一起提交。只在 `attn_tp_size==1` 且权重、布局和尺度符合要求时启用。|保留原通道缩放 INT8 GEMM 分发，输出 BF16。TP 及延迟归约按原调用契约处理。|
@@ -142,12 +144,20 @@ SWA 只读局部窗口，跳过压缩和 Indexer。Full 生产当前层压缩状
 
 ### Score 到精确 Top-K
 
-[分发与校验](../../s4b-attention-8rank/python/cp8_r8_bands.py) 先验证单请求、张量布局、长度、范围与已有分带计划。对符合条件的大行输入，合并带后一次提交选择和状态回读。长序列对所有行都有效的 Key 前部做可逆矩形转置，令最前面的 4096 列对应分散的原始列。先打这 4096 列，再用 [1024 桶直方图](../../experiments/cp8_fusion/r8/bound.inc) 为每行选门槛。F 按压缩列宽 W 分档。W 从 61440 到 65536 时样本排名为 56，超过 65536 至 131072 时为 36，更宽时为 24。只有分发器支持的带计划才能进入此路径。两端饱和桶会用原高两字节方法细化。**样本只决定筛选门槛**。剩余有效 Key 仍执行 BF16 点积和原顺序的激活与加权累加。
+[分发与校验](../../s4b-attention-8rank/python/cp8_r8_bands.py) 先验证单请求、张量布局、长度、范围与已有分带计划。对符合条件的大行输入，合并带后一次提交选择和状态回读。长序列对所有行都有效的 Key 前部做可逆矩形转置，令最前面的 4096 列对应分散的原始列。先打这 4096 列，再用 [1024 桶直方图](../../experiments/cp8_fusion/r8/bound.inc) 为每行选门槛。F 和 G 按压缩列宽 W 分档。W 从 61440 到 65536 时样本排名为 56，超过 65536 至 131072 时为 36，更宽时为 24。只有分发器支持的带计划才能进入此路径。两端饱和桶会用原高两字节方法细化。**样本只决定筛选门槛**。剩余有效 Key 仍执行 BF16 点积和原顺序的激活与加权累加。
 
 1. [打分内核](../../s4b-attention-8rank/chain_source/native/dg_hist_score/score.hip) 保留 32×128 块和两段直接载入 LDS。FP4 Key 每 CTA 解码后驻留 VGPR，跨多个 32 行查询块复用。按头整理权重，穿插下一头的读取与上一头的 ReLU 累加。[写回](../../experiments/cp8_fusion/r8/emit.inc) 直接读 MMAC 累加器，一条 lane 的同一行最多八个候选共用一次原子申请。
 2. 当所有有效列均已处理、候选全都满足分数不低于门槛、数量至少 512 且未溢出时，被排除的值严格小于第 512 大值。此时 [四组分桶选择](../../experiments/cp8_fusion/r7/select.hip) 可在候选中精确选择。恢复原始列号后仍经 R7 排序和物理页映射发布。门槛本身的近似不会导致遗漏。
 3. 不足 512 项或第 512 名边界有并列时，按原始列序完整重算对应行，使用匹配的原选择器。超过 32 行、非有限分值、列范围或长度异常、溢出等情形放弃该次紧凑结果，回原路径。首次预热另用参考实现校验结果和索引。单独的 [并列重建试验](cp8-r8-tiereal.csv) 未纳入发布版。
 4. 连续取最前 4096 列会造成分布偏差，[真实负例](cp8-r8-sample-real.csv) 最长形状有 128 至 180 行需要修复，整段回退使五例慢 36.38%。[分散采样](cp8-r8-spread-real.csv) 在相同五例上消除了整段回退。不能以构造分布的通过率估计真实收益。
+
+### G 的发布与消费
+
+G 在 [选择器分发](../../s4b-attention-8rank/python/cp8_r8_bands.py) 完成设备提交后，可以继续准备主 Q、收尾 CP 广播并进入 Attention 后端。在此期间，最新 Top-K 尚不可读。原先的 Extra 收尾会用当前层 `sparse_page_indices` 生成暂存页映射，因此 [作用域管理](../../s4b-attention-8rank/python/cp8_r8_publication.py) 同时推迟该映射，依次执行状态检查、原顺序修复、发布物理和逻辑列号、生成暂存页映射，再调用原 Attention。主 Q 和广播仍按各自的流依赖就绪。
+
+- `CP8_R8_POSTPONE=1` 仅针对本层、单请求、压缩率 2 且存在匹配 Extra 传输的分散采样路径。其余情况直接完成原发布。使用者核对层、批次对象、页池、传输对象和流，异常退出后清理挂起状态。已经登记的请求若发生所有权变化则报错，禁止跨批次借用。
+- `CP8_R8_HANDOFF=1` 将合并带的 8 字节回读、必要的原始 M19 选择和原始页面发布放在[同一 HIP 主机函数](../../experiments/cp8_fusion/r8/handoff.hip)。最多预留 8 行缓冲。超过容量时继续原来的计数检查和修复。紧凑候选无法保证精确时，按原顺序分带进行稠密重算。单带仍走原生 ragged 选择。
+- 两个开关可分别关闭。普通分支不要求异步交接。启用延迟时，CPU 能与打分重叠一部分独立工作，消费前仍有同步。没有删去分值、Top-K、缓存写回或通信。[CPU 侧检查](../../experiments/cp8_fusion/r8/check_publication.py) 覆盖 9 类不合法或中断序列及后续正常调用。
 
 ### 每卡逻辑访存
 
@@ -227,7 +237,7 @@ F 最长 Full 的分值核合计 29.93 ms，前缀直方图 0.153 ms，选择约
 
 ### 真实八卡筛选
 
-各阶段在相同的 64 例上与各自同节点的 R7 比较。A 至 E 用于说明探索过程，只有 F 纳入本次验收。不同组的 R7 计时也有波动，不能按表中两个降幅之差估计一个开关的贡献。
+各阶段在相同的 64 例上与各自同节点的 R7 比较。A 至 F 用于说明探索过程，G 另作三组配对。不同组的 R7 计时也有波动，不能按表中两个降幅之差估计一个开关的贡献。
 
 |阶段|同组 R7 → 候选 ms|全部降幅|长 Full 降幅|L24 降幅|
 |---|---:|---:|---:|---:|
@@ -274,7 +284,7 @@ F 最长 Full 的分值核合计 29.93 ms，前缀直方图 0.153 ms，选择约
 
 ### 紧凑候选与通信
 
-E 和 F 使用 [4096 列分散采样](cp8-r8-tight.csv)，各宽度的门槛排名改为 56、36、24，容量改为 max(4096, W/32 向下取整)，保留不足、超出容量和并列检查。W=262144 时 4096 行的候选区从 C 的 512 MiB 减至 256 MiB，加前缀共 320 MiB。[五例筛选](cp8-r8-tight-real.csv) 154.950 → 132.460 ms，最长形状的调用峰值增量 655.87 → 399.87 MiB。
+E、F、G 使用 [4096 列分散采样](cp8-r8-tight.csv)，各宽度的门槛排名改为 56、36、24，容量改为 max(4096, W/32 向下取整)，保留不足、超出容量和并列检查。W=262144 时 4096 行的候选区从 C 的 512 MiB 减至 256 MiB，加前缀共 320 MiB。[五例筛选](cp8-r8-tight-real.csv) 154.950 → 132.460 ms，最长形状的调用峰值增量 655.87 → 399.87 MiB。
 
 以下都是独立开关，校正收益按 (R7 开组 − 候选开) − (R7 关组 − 候选关) 计算，正数表示节省。两组都用各自的 R7 配对，能部分反映共同波动，不能完全抵消节点状态变化。
 
@@ -288,7 +298,31 @@ E 和 F 使用 [4096 列分散采样](cp8-r8-tight.csv)，各宽度的门槛排�
 |[副流 FP4 读页](cp8-r8-ab-fetch.csv)|194.233 → 206.630|−12.783|f11r2n15 上 R7 也达 224 ms，波动大，未证明收益|
 |[提前登记 SWA 与 Extra 等待](cp8-r8-ab-drain.csv)|132.643 → 132.159|0.267|260000 校正后反慢 0.122 ms，保留原广播槽生命周期|
 
-### 发布版本的取舍
+### 从 F 到 G 的三项选择
+
+**大行 WqB**。把每次分配输出的 hipBLASLt、复用输出的 Triton 和使用静态缓冲的图放到相同调用位置。后者每轮都复制当前输入、权重和尺度。图内 GEMM 仍然保留独立 RoPE。三种模式都按原始 BF16 舍入顺序核对。
+
+|实验|范围|关 → 开 ms|以 R7 校正的节省 ms|
+|---|---|---:|---:|
+|[开启 hipBLASLt](cp8-r8-ab-lt-clean.csv)|清缓存，9 例|134.598 → 143.390|−8.205|
+|[开启 hipBLASLt](cp8-r8-ab-lt-warm.csv)|保留缓存，11 例|173.860 → 173.907|−2.066|
+|[普通 hipBLASLt 改局部图](cp8-r8-ab-ltgraph-clean.csv)|清缓存，9 例|145.654 → 139.192|6.713|
+|[普通 hipBLASLt 改局部图](cp8-r8-ab-ltgraph-warm.csv)|保留缓存，11 例|177.527 → 177.142|0.521|
+|[延迟发布](cp8-r8-ab-postpone.csv)|保留缓存，长五例|134.039 → 133.053|0.696|
+|[延迟发布加原生修复](cp8-r8-ab-bridge.csv)|保留缓存，长五例|129.537 → 131.203|1.502|
+
+分开运行的组受机器状态影响。最后一行里的 R7 同时由 151.608 升至 154.776 ms，开组绝对值更大，校正值只用于筛选。因此又在一个进程里[逐轮轮换三条 WqB 路径](cp8-r8-direct-qb.csv)，每种路径在每个位置各跑三轮，计入发射、分配和重填。所有 11 例都是融合 RoPE 的 Triton 最快。其余环节使用 F，以下是整链路时间。
+
+|形状|普通 hipBLASLt ms|Triton ms|HIP Graph ms|
+|---|---:|---:|---:|
+|3 个 SWA|20.547|19.625|20.287|
+|5 个 Full|132.342|130.875|131.896|
+|3 个 Reuse|23.222|22.335|23.001|
+|合计|176.111|172.834|175.183|
+
+**组合验证**。[1434411](cp8-r8-bridge-triton.csv) 在 11 个大行请求上关 LT、开延迟发布和原生修复，200.033 → 171.436 ms，99 对均加快。五个长 Full 154.563 → 129.387 ms，降 16.29%。[1434417](cp8-r8-pilotG.csv) 为 G 新增作用域保护后的 10 例复查，长五例降 16.34%。这两组均为筛选数据。正式三组均不按缓存策略切换实现。
+
+### F 的取舍
 
 [原生状态处理与发布](cp8-r8-handoff.csv) 在同一主机入口读取状态、调用既有 M19 修复并发布结果，按最多 8 行预留缓冲，超出时交还原路径。[同机消融](cp8-r8-ab-handoff.csv) 三个大 Full 由 94.002 降至 93.837 ms，校正收益约 0.209 ms。每个形状新增最多 8.08 MiB 暂存，对两类较窄的原生 ragged 选择没有作用，保留独立试验。
 
@@ -300,7 +334,7 @@ F 使用 [双位置列号恢复](../../experiments/cp8_fusion/r8/spread.hip)。E
 
 ## 正确性专项复查
 
-[三组核验清单](cp8-r8-release.json) 涵盖 24 个八卡分片，共 1536 份逐卡记录，35 项版本标识一致。每组正式计量 9216 条逐卡输出、预热 7040 条，持久状态共查 2048 次。全部输出有限，F 在 64 例中没有紧凑选择整段回退。三组均为双方各 4 次 KV 状态检查异常，位置都是 L2 的 4099、8193 的 rank 0，不将它们记为通过。
+[F 三组核验清单](cp8-r8-release.json) 涵盖 24 个八卡分片，共 1536 份逐卡记录，35 项版本标识一致。每组正式计量 9216 条逐卡输出、预热 7040 条，持久状态共查 2048 次。全部输出有限，F 在 64 例中没有紧凑选择整段回退。三组均为双方各 4 次 KV 状态检查异常，位置都是 L2 的 4099、8193 的 rank 0，不将它们记为通过。
 
 |组别|有效行对快照峰值，对照 → F|有效行两版峰值差|补齐行对快照峰值，对照 → F|补齐行两版峰值差|
 |---|---:|---:|---:|---:|
@@ -332,7 +366,7 @@ F 使用 [双位置列号恢复](../../experiments/cp8_fusion/r8/spread.hip)。E
 
 ## 显存与生命周期
 
-三组正式配对的进程内调用峰值如下，单位均为 MiB。保留缓存组 R7 → F 为 4367.59 → 4569.60，清缓存组 R7 → F 为 4367.91 → 4569.60，原始 → F 为 5997.41 → 5135.93。F 单次调用相对入场的最大增量均为 429.22。两个 R7 配对进程的共享工作区最高 1511.16，原始配对进程最高 487.16。高水位出现在不同调用，不能直接相减作为上线可节省的显存。
+F 的三组正式配对进程内调用峰值如下，单位均为 MiB。保留缓存组 R7 → F 为 4367.59 → 4569.60，清缓存组 R7 → F 为 4367.91 → 4569.60，原始 → F 为 5997.41 → 5135.93。F 单次调用相对入场的最大增量均为 429.22。两个 R7 配对进程的共享工作区最高 1511.16，原始配对进程最高 487.16。高水位出现在不同调用，不能直接相减作为上线可节省的显存。
 
 显存按每次调用前后读取 PyTorch 已分配显存统计，峰值增量先按同一调用相减再取最大值。数值含已加载的输入、权重、模型状态和参考张量。框架外通信分配、库私有空间及显存分配器保留但空闲的块不在 `memory_allocated` 内。两版交替调用时，R7 工作区按标签、形状、设备和类型在同一算例内共用，峰值包括此前另一版仍持有的缓冲。逐轮清分配器缓存也不释放这些仍存活的张量。
 
@@ -393,15 +427,15 @@ sacct -j "$ARRAY_ID" -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 
 ```bash
 D=experiments/cp8_fusion/r8
-CSV=docs/results/cp8-r8-$MODE.csv
+CSV=docs/results/cp8-r8-${MODE}G.csv
 python3 "$D/accept.py" $RAW_IDS --mode "$MODE" --save "$CSV"
 python3 "$D/accept.py" $RAW_IDS --mode "$MODE" --verify "$CSV"
-python3 "$D/audit_pairs.py" "$CSV" --save "docs/results/cp8-r8-ranks-$MODE.csv"
+python3 "$D/audit_pairs.py" "$CSV" --save "docs/results/cp8-r8-ranks-${MODE}G.csv"
 ```
 
 三组齐备后按保留缓存、清缓存、原始对照顺序传入。复算时同时核对链路源码和运行时库的哈希、双方配置、路径命中、计时与预热次数、顺序、状态异常和补齐行数。对固定的每例九轮作配对有放回抽样，区间描述本次样本的轮次波动，未覆盖不同集群负载和节点带来的不确定性。
 
 ```bash
-python3 "$D/release.py" docs/results/cp8-r8-{warm,clean,baseline}.csv --save docs/results/cp8-r8-release.json
-python3 "$D/stability.py" docs/results/cp8-r8-{warm,clean,baseline}.csv --draws 5000 --save docs/results/cp8-r8-stability.csv
+python3 "$D/release.py" docs/results/cp8-r8-{warm,clean,baseline}G.csv --save docs/results/cp8-r8-releaseG.json
+python3 "$D/stability.py" docs/results/cp8-r8-{warm,clean,baseline}G.csv --draws 5000 --save docs/results/cp8-r8-stabilityG.csv
 ```

@@ -1,0 +1,14 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -327,2 +327,6 @@
+-            if finish():
+-                return
++            assert finish() and raw is not None
++            expected=pages.clone(),raw.clone()
++            pages.fill_(-9)
++            raw.fill_(-9)
++            queue[0][3][:1].bitwise_or_(2)
++            assert not finish()
+@@ -348,0 +353,2 @@
++            assert torch.equal(pages,expected[0]) and torch.equal(raw,expected[1])
++            r8.hits.append("dense_exact")

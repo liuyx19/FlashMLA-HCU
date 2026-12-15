@@ -2,7 +2,7 @@
 
 ## 恢复索引
 
-2026-12-16 00 时 34 分。G 代码 8a5365f。正式 1434480/1434482/1434484 排队及运行中。F 代码 0200990，F 三组验收存于 5234160，请保留。
+2026-12-16 00 时 40 分。G 代码 8a5365f。正式 1434480/1434482/1434484 和七个独立诊断正在执行。F 代码 0200990，F 三组验收存于 5234160，请保留。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
@@ -10,7 +10,7 @@
 
 ```bash
 git status -sb
-sacct -j 1434480,1434482,1434484 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1434480,1434482,1434484,1434492,1434493,1434495,1434501,1434504,1434505,1434519 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -470,3 +470,6 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1434411](cp8-r8-bridge-triton.csv) 11 例 200.033 → 171.436 ms，五个长 Full 154.563 → 129.387 ms，降 16.29%。[1434417](cp8-r8-pilotG.csv) 工程化 G 十例 191.230 → 161.061 ms，长五例 155.856 → 130.390 ms，降 16.34%。所有正式长行样本命中发布守卫，状态正常。未据此代替正式计时。
 - G 代码 8a5365f。独立构建 build/r8rebuildg 使用 8a5365f 的 git archive，复用原 third_party 和 HYTLASS_ROOT，[24 库](cp8-r8-rebuildG.csv) 的 158 个核设备代码与元数据一致。23 个 DSO 全文件一致，stable_csa 主机部分与 F 同样有差异。
 - 三组 G 的数组为 warm 1434480、clean 1434482、baseline 1434484。用 run.sh、CP8_R8_RELEASE=1、CP8_SHARDS=8、CP8_FIRST_WARM=20、WARM=5、REPS=9、--array=0-7%3，后一组在前一组结束后执行。测试期间冻结源码和使用中的 DSO。
+
+- G 的独立诊断按 afterany 串行运行。1434492 使用 independent.sbatch 11 例两进程 4/2 预热、3 次计时。1434493 TRACE=kv 六例。1434495 EDGES=1 八例各 4 次。1434501 TRACE=tail、SEPARATE=1，32769、65539、262147 的 L2/L3，各 4+24 次。1434504 四种模式各一次独立八卡 device、ALIGN=1 轨迹。1434505 使用 CP8_VARIANT=r8final 单独入口六例。
+- 1434519 使用独立目录 build/r8rejectg 在 8a5365f 后应用 [rejectg.patch](../../experiments/cp8_fusion/r8/rejectg.patch)。五个长 Full 各测 1+1 次。先保存本轮有效发布，填充无效索引，注入溢出标记并重新进入同一状态处理函数。要求原始稠密回退的物理与逻辑索引均和本轮正常值逐位相同。完全不使用其计时。
