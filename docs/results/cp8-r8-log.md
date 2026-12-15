@@ -2,15 +2,15 @@
 
 ## 恢复索引
 
-2026-12-15 20 时 40 分。E 发布源码固定于 a3b1ad8。保留缓存 1432872、清缓存 1432876、原始 baseline 1432880 按 afterany 依次执行，均为 0-7%3。三组全部完成前不要修改其代码、运行脚本、配方及所用动态库。
+2026-12-15 20 时 55 分。E 发布源码固定于 a3b1ad8。保留缓存 1432872、清缓存 1432876、原始 baseline 1432880 按 afterany 依次执行。前六片原始 ID 1432906 1432907 1432908 1432973 1432981 1432982。三组完成前保持源码、运行脚本、配方及动态库不变。
 
 1. 从此 Git 根目录检查工作区和作业状态。按数组元素编号收集 JobIDRaw，编号和数组任务号不同。必须齐全 8 片，每片交替对照。
 2. 使用下列命令复算，正式清缓存与原始基线的模式分别用 clean 和 baseline。单项筛选不填入完整结果。
-3. 取每组独立的 RAW_IDS。下列命令展示 warm，另外两组分别将 warm 换成 clean 和 baseline。1432829 检查新版投影。还需显存、独立入口、KV 和 SWA 专项及汇总。
+3. 每组分别取 RAW_IDS，执行下列 warm 复算，另两组为 clean 和 baseline。1432829、1432911、1432912 已验证，还需 1432916 独立显存、1432917 单版、1432921 分段采样，最后汇总三组。
 
 ```bash
 git status -sb
-sacct -j 1432829,1432872,1432876,1432880 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1432872,1432876,1432880,1432911,1432912,1432916,1432917,1432921 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -373,3 +373,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - [1432829](cp8-r8-vproj.csv) 九个代表例 50.222 → 40.200 ms，降 19.96%，六个 L24 33.134 → 25.764 ms，降 22.24%。最大真实行误差两边相同，均为 0.0234375，L24 逐位一致，状态全过。
 - [1432911](cp8-r8-kv.csv) E 的六个 L2，TRACE=kv，WARM=2，REPS=2。第 0 页现象一致，均无前 128 槽读取。后续 afterany 串行，1432912 为 TRACE=stress，1432916 独立进程显存，1432917 单独 CP8_VARIANT=r8final，1432921 在 E 相同优化参数上加 EDGES=1，10 或 4 次预热、4 次计时。正式组不使用这些插桩。
 - [1432929](cp8-r8-order512.csv) 单 wave 对每行 512 个索引排序并发布，每个线程 8 个元素，192 点同时与原内核及 PyTorch 比较。[反汇编](cp8-r8-isa-order512.csv) R7 14 VGPR、2048 B LDS、12 条 barrier，实验 44 或 55 VGPR、零 LDS、零 barrier。4096 行、步长 512、8 字节槽位、保留逻辑索引从 0.08992 到 0.07872 ms。3828 行相同布局的单 wave 反慢 0.0008 ms，不改变已固定的 E。使用 DTK 26.04 hipcc -O3 -std=c++17 --offload-arch=gfx936 -fPIC -shared 直接编译 order512.hip 到 build/libr8_order512.so，bench.sbatch order512。
+
+- [1432912](cp8-r8-stress-swa.csv) 4096、32768、130000 的 L0，两个版本各 5 次、每次额外检查 12 轮。240 个标记、共 2880 次通过。普通 compare.py 正确拒绝 STRESS 诊断，用 swa_check.py 单独复算，保留计时隔离。
