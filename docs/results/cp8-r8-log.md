@@ -62,3 +62,11 @@
 - [1429381](cp8-r8-split.csv) Q、KV 连续分区 7 例降 6.49%，实际只有部分形状进入 split，不优于此前联合投影组合。[1429396](cp8-r8-sparse.csv) 单请求稀疏简化 SPARSE=1，五个 L24 降 2.66%，38/45，逐位一致。[1429390](cp8-r8-bcast.csv) CP 组直接广播无收益。
 - [1429399](cp8-r8-reuse.csv) 独立快照 L2 输出和 L3 输入，4 个请求 × 8 卡 × 2 版本 × 5 类索引及长度，320 个 SHA256 均一致，L3 未改写。只证明这些快照的元数据一致。不能跨层共用任意权重、KV 或假设 TTFT 收益。
 - 单卡合成 [1429404](cp8-r8-pipeline.csv) 与 [1429418](cp8-r8-pipe-repeat.csv)，[分段](cp8-r8-pipe-stages.csv)。固定 SWA 缓存和已量化输入，五段串行、主流前两段、主流前三段按 split_mode 0、1、2 区分。13 项中间及最终结果逐位相同。4096 拆两段单流快，2048 和 1024 不拆更快，真实 WqB 条带版 1429430。1429436 组合小行 QA=joint Q=hip OB=joint RMS=1 INDEX=tail SPARSE=1。
+
+### 组合效果与精确整数打分
+
+- [1429387](cp8-r8-front.csv) 9 例组合降 10.23%，四个 L24 降 17.39%。加 SPARSE=1 后 [1429436](cp8-r8-small.csv) 六个 L24 33.784 → 26.861 ms，降 20.49%，54/54，逐位一致。小行最佳组合 CP8_R8_QA=joint CP8_R8_Q=hip CP8_R8_OB=joint CP8_R8_RMS=1 CP8_R8_INDEX=tail CP8_R8_SPARSE=1。
+- [1429430](cp8-r8-stripe.csv) 真实大行 WqB 分两片慢 0.08%，不保留。[1429444](cp8-r8-join.csv) CP8_R8_BANDS_MODE=batch CP8_R8_SCORE=pack_w CP8_R8_JOIN=16，三个最大 Full 111.798 → 104.981 ms，降 6.10%，21/21 轮更快。
+- [1429460](cp8-r8-shard.csv) 八卡合成精确分片候选与并列检测。4096 行、262144 列，每卡 Q 汇集和候选回传理论载荷 238780416、117669888 字节，通信加合并约 5.20 ms，未含打分。现有路径在本卡读全 K，暂不选择此方法。
+- 1429472 五例真实输入范围，R8SPAN 记录 Q、K 不能直接用单一 INT8 比例精确编码的向量数。Q 有约 1%，K 未见。gfx936 编译 fp8 探针缺 hcu-mmop4-insts。1429507 单卡 integer，尝试每 128 维按 2 的整数次幂无损编码，保留 Q 的低位余项。未满足严格范围或还原检查应回退 BF16。
+- 正式验证脚本 experiments/cp8_fusion/r8/accept.py 接收各分片的 Slurm 原始 job ID，支持 --mode warm、clean、baseline 和 --save、--verify。正式测试尚未开始。

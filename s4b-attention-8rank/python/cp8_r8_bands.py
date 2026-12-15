@@ -49,12 +49,19 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
             or torch.cuda.is_current_stream_capturing()):
         return False
     bands = list(spans(q,width,offset,step,counts,None))
+    if r8.options.get("CP8_R8_RANGE") and cp8_fusion.audit:
+        from cp8_r8_trace import check_range
+        check_range(q,k,sf,weights)
     if not (1 if medium else 2) <= len(bands) <= 4:
         return False
     tail = width==130000
     if any(not (b-a in (1908,1920) if tail else (b-a,width,width) in cp8_r5.plans)
            for a,b in bands):
         return False
+    reference_bands=bands
+    joined=r8.options.get("CP8_R8_JOIN") and not medium
+    if joined:
+        bands=[(0,offset)]
     stream = torch.cuda.current_stream(q.device)
     mode = r8.options["CP8_R8_BANDS_MODE"]
     other = auxiliary(q.device) if mode=="pipe" else stream
@@ -81,7 +88,10 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
 
     for a,b in bands:
         sl = slice(a,b)
-        split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
+        if joined:
+            split,order = (int(r8.options["CP8_R8_JOIN"]),int(width==262144))
+        else:
+            split,order = (8,0) if tail else cp8_r5.plans[(b-a,width,width)]
         inputs = q[sl],k,sf,weights[sl],ks[sl],ke[sl]
         filt = screen(inputs[3],tail,compact)
         first = 8192 if width==32768 else 16384
@@ -136,11 +146,18 @@ def publish(q, kv, weights, ks, ke, lengths, width, slots, pages, raw, native, p
                     select(native,dense,lengths[sl],inputs[4],chosen,False)
                 post(dense,chosen,inputs[4],slots,ref,raw_ref,False)
                 ok=torch.equal(chosen.sort(1).values,out.sort(1).values)
+            elif joined:
+                ok=True
+                for lo,hi in reference_bands:
+                    sub=slice(lo,hi)
+                    ok &= base.publish(q[sub],kv,weights[sub],ks[sub],ke[sub],lengths[sub],width,
+                                       slots,ref[sub],raw_ref[sub] if raw_ref is not None else None,
+                                       native,post)
             else:
                 ok = base.publish(inputs[0],kv,inputs[3],inputs[4],inputs[5],lengths[sl],width,
                                   slots,ref,raw_ref,native,post)
             if not ok or not torch.equal(ref,dst) or (raw_ref is not None and
                                                        not torch.equal(logical,raw_ref)):
                 raise ValueError(("R8 band publication",sl))
-        r8.hits.append("medium_band" if medium else mode+"_band")
+        r8.hits.append("medium_band" if medium else "joined_band" if joined else mode+"_band")
     return True

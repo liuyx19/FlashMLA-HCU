@@ -59,3 +59,26 @@ def norm_check(cls):
         return y,pair
     check._r8_norm=True
     cls._normalize_q_lora = check
+
+
+def check_range(q,k,sf,w):
+    import cp8_r8
+    def count(t):
+        t=t.reshape(-1,128)
+        peak=t.abs().amax(-1)
+        e=((peak.contiguous().view(torch.int32)>>23)&255)-127
+        scale=torch.exp2((e-6).float())
+        y=t/scale[:,None]
+        bad=((t!=y.round()*scale[:,None]) | (y.abs()>127)).any(-1)
+        bad=bad & (peak!=0)
+        groups=torch.nn.functional.pad(bad,(0,-len(bad)%32))
+        return int(bad.sum()),int(e[peak>0].min()),int(e.max()),int(groups.view(-1,32).any(-1).sum())
+    codes=k.view(torch.uint8)
+    mag=torch.tensor([0,.5,1,1.5,2,3,4,6],device=q.device)
+    code=torch.stack((codes&7,(codes>>4)&7),-1).view(len(k),4,32)
+    exps=sf.view(torch.uint8).view(-1,4).int()-127
+    decoded=mag[code.long()]*torch.exp2(exps.float())[:,:,None]
+    qc=count(q.float())
+    kc=count(decoded)
+    cp8_r8.hits.append("span_"+"_".join(map(str,(len(k),*qc,*kc))))
+    print("R8SPAN",torch.distributed.get_rank(),len(k),qc,kc,float(w.abs().max()),flush=True)

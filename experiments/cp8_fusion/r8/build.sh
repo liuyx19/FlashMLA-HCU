@@ -14,6 +14,8 @@ for item in "$@"; do
     fi
     case "${item#dense_}" in
         tail) src="$dir/tail.hip"; flags=() ;;
+        fp8) src="$dir/fp8.hip"; flags=() ;;
+        exact) src="$dir/exact.hip"; flags=() ;;
         joint) src="$dir/joint.hip"; flags=() ;;
         split) src="$dir/joint.hip"; flags=(-DR8_SPLIT=1) ;;
         raw) flags+=(-DR8_RAW=1) ;;
