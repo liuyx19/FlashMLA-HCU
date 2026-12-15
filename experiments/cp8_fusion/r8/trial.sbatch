@@ -22,10 +22,13 @@ export MASTER_PORT=$((21000 + SLURM_JOB_ID % 12000))
 hostname
 git rev-parse HEAD
 test -n "$CP8_CASES"
-sha256sum build/r8trial/s4b-attention-8rank/python/*.py
+export CP8_R8_STAGE="${CP8_R8_STAGE:-r8trial}"
+[[ "$CP8_R8_STAGE" == r8trial || "$CP8_R8_STAGE" == r8next ]]
+sha256sum "build/$CP8_R8_STAGE/s4b-attention-8rank/python/"*.py
 python -c 'import runpy,sys
 from pathlib import Path
-suite=Path("build/r8trial/s4b-attention-8rank/python").resolve(strict=True)
+import os
+suite=(Path("build")/os.environ["CP8_R8_STAGE"]/"s4b-attention-8rank/python").resolve(strict=True)
 sys.path.insert(0,str(suite))
 import launch_replay
 assert Path(launch_replay.__file__).parent==suite

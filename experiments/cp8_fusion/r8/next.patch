@@ -1,0 +1,16 @@
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -26 +26 @@
+-        kind="rank"+str(rank)
++        kind=("fast" if r8.options.get("CP8_R8_EMIT")=="8" else "rank")+str(rank)
+--- a/s4b-attention-8rank/python/cp8_r8_graph.py
++++ b/s4b-attention-8rank/python/cp8_r8_graph.py
+@@ -161,0 +162,3 @@
++    if r8.options.get("CP8_R8_PACK_SMALL")=="1":
++        import cp8_r4
++        cp8_r4.angular_input=(p,torch.view_as_real(table))
+--- a/s4b-attention-8rank/python/cp8_r8_sparse.py
++++ b/s4b-attention-8rank/python/cp8_r8_sparse.py
+@@ -36 +36 @@
+-                or kw["budget_bytes"]<n*(width*64+8*((ctx+sz-1)//sz)+24576)
++                or kw.get("budget_bytes",1<<30)<n*(width*64+8*((ctx+sz-1)//sz)+24576)
