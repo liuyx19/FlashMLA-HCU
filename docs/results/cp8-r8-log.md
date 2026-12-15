@@ -161,3 +161,9 @@
 - [1430528](cp8-r8-sample.csv) 短前缀门槛只做建议。合并全范围所有不小于门槛的 FP32 候选，只要有 512 个，则任一被拒绝的元素严格小于第 512 名。候选不足和边界并列合并进原始稠密修复队列，超过 32 行或溢出走通用回退。偏高前缀和全并列各 32 行均精确修复，溢出状态 18。数值、计数和集合核验见 sample.py。
 - [1430545](cp8-r8-samplebig.csv) 合成 4096×262144 的 16384/512 → 4096/32，33.316 → 31.497 ms。容量从 32768 降至 16384，实际 883 至 3606，2 行重算。候选数组从 1024 MiB 减至 512 MiB，前缀从 256 MiB 减至 64 MiB。真实输入分布可能使阈值不合适，需完整配对再判断。
 - [1430576](cp8-r8-stable.csv) 640 槽 CSA 保留原 64 桶，wave 投票及逐段偏移代替桶内原子争用。稳定版 6 组输入各 8 次附加调用，索引、量化、尺度、max 和 LSE 均无差异。独立 split_replay 和 M77 按相同顺序逐字节复核。T=4096 定长 2.9864 → 2.9784 ms，变长 1.68512 → 1.69664 ms。[反汇编](cp8-r8-isa-stable.csv)。
+
+### 带隔离副本的筛查
+
+- 080a2a6 后，B 的 1430360 与 1430408 继续使用主目录的 Python 和原有动态库。试验目录 build/r8trial 中保留 s4b-attention-8rank/{python,src,chain_source} 副本，build 链接指向主目录的 build。4 个入口差异见 experiments/cp8_fusion/r8/trial.patch，在下一个提交的干净副本上使用 git apply --unidiff-zero。trial.sbatch 打印逐文件 SHA256，仅用于筛选。
+- 1430599 仅 CP8_R8_LT=1026，1430604 B 的分带、合并、guard_w、BINS=4 加 SAMPLE=mild，1430607 仅 STABLE=1，各 10/3 次预热、7 次计时。1430619 B 全组合 EDGES=1，10/4 次预热、4 次计时，读数用 edges.py JOB docs/results/cp8-r8-edges.csv，不参与正式配对。四项均为保留缓存。
+- 运行中和排队状态通过 sacct -j 1430360,1430408,1430599,1430604,1430607,1430619 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed。

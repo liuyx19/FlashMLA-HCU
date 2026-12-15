@@ -1,0 +1,72 @@
+--- a/s4b-attention-8rank/python/cp8_query.py
++++ b/s4b-attention-8rank/python/cp8_query.py
+@@ -56,0 +57,8 @@
++    import cp8_r8
++    if (cp8_r8.active and cp8_r8.options.get("CP8_R8_LT") and
++            int(cp8_r8.options["CP8_R8_LT"]) <= t <= 4096):
++        from cp8_r8_lt import project
++        out=project(a,b,sa,sb,positions,table,ops)
++        if out is not None:
++            hits += 1
++            return out
+--- a/s4b-attention-8rank/python/cp8_r4.py
++++ b/s4b-attention-8rank/python/cp8_r4.py
+@@ -262 +262,7 @@
+-    rc = library(kind)(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
++    run = library(kind)
++    if kind=="split_csa" and ids.shape[-1]==640:
++        import cp8_r8
++        if cp8_r8.active and cp8_r8.options.get("CP8_R8_STABLE")=="1":
++            run = stable_csa()
++            cp8_r8.hits.append("stable_csa")
++    rc = run(*[t.data_ptr() if t is not None else None for t in ts],len(q),len(kv),
+@@ -266,0 +273,11 @@
++
++
++@lru_cache(None)
++def stable_csa():
++    import cp8_r7,cp8_r8,hashlib
++    path=cp8_r7.build/"libr8_stable_csa.so"
++    cp8_r8.hashes["stable_csa"]=hashlib.sha256(path.read_bytes()).hexdigest()
++    fn=ct.CDLL(str(path)).cp8_csa_pack
++    fn.argtypes=library("split_csa").argtypes
++    fn.restype=ct.c_int
++    return fn
+--- a/s4b-attention-8rank/python/cp8_r8_bands.py
++++ b/s4b-attention-8rank/python/cp8_r8_bands.py
+@@ -17 +17 @@
+-def screen(weights, tail, original, lengths):
++def screen(weights, tail, original, lengths, rank=None):
+@@ -23,0 +24,3 @@
++    if rank:
++        assert checked
++        kind="rank"+str(rank)
+@@ -85,0 +89,9 @@
++    rank=None
++    sample=r8.options.get("CP8_R8_SAMPLE")
++    if (sample in ("fine","safe","mild") and width>=61440 and bins
++            and r8.options.get("CP8_R8_SCORE")=="guard_w"
++            and r8.options.get("CP8_R8_FINISH")!="1"):
++        rank={"fine":(64,48,32),"safe":(128,96,64),"mild":(96,64,48)}[sample][
++              0 if width<=65536 else 1 if width<=131072 else 2]
++        selector=r8.library("resample","r7_track",5,2)
++        r8.hits.append("sample_"+str(rank))
+@@ -126 +138 @@
+-        filt = screen(inputs[3],tail,compact,lens)
++        filt = screen(inputs[3],tail,compact,lens,rank)
+@@ -128,0 +141,3 @@
++        if rank:
++            first=4096
++            cap=max(8192,width//16) if sample!="safe" else cap
+@@ -165 +180 @@
+-            r8.hits.append("ties_"+str(count))
++            r8.hits.append(("repair_" if rank else "ties_")+str(count))
+--- a/s4b-attention-8rank/python/replay_suite_v7.py
++++ b/s4b-attention-8rank/python/replay_suite_v7.py
+@@ -247,0 +248,3 @@
++   if os.getenv('CP8_R8_EDGES'):
++    import cp8_r8_edges
++    cp8_r8_edges.start(state,flash,scores)
+@@ -277,0 +281,2 @@
++   if os.getenv('CP8_R8_EDGES'):
++    records[-1]['r8_edges']=cp8_r8_edges.rows(start,wall)
