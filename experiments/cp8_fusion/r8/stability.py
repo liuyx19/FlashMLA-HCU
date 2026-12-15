@@ -24,6 +24,7 @@ def load(path, iterations=None):
             pairs=grouped.pop((r["job"],r["length"],r["layer"]))
             assert len(pairs)==int(r["repeats"])==9
             assert sorted(int(x["iteration"]) for x in pairs) in (list(range(5,14)),list(range(20,29)))
+            r["first_slot"]=min(int(x["iteration"]) for x in pairs)%2
             for x in pairs:
                 assert x["T"]==r["rows"] and x["parent"]==r["parent"]
                 assert x["first"]==("r8" if int(x["iteration"])%2 else x["parent"])
@@ -39,6 +40,9 @@ def load(path, iterations=None):
         root=Path("../replay-results")/r["job"]
         name=f"length-{r['length']}-v6--layer{r['layer']}--rank"
         devices=[json.loads((root/(name+str(i)+".json")).read_bytes()) for i in range(8)]
+        slots=[[it["slot"] for it in d["records"] if not it["warm"]] for d in devices]
+        r["first_slot"]=slots[0][0]
+        assert all(s==[(r["first_slot"]+i)%2 for i in range(9)] for s in slots)
         label=r["candidate"]
         for target in ("base","optimized"):
             seq=[x["records"] if target=="base" else x["candidates"][label] for x in devices]
@@ -47,6 +51,19 @@ def load(path, iterations=None):
             r[target]=samples
     assert not grouped
     return results
+
+
+def order_check(rows):
+    # Within each order, give each case the same weight as in the main sum.
+    result={}
+    for slot,label in enumerate(("base_first","trial_first")):
+        groups=[(r["base"][start::2],r["optimized"][start::2])
+                for r in rows for start in [slot ^ r["first_slot"]]]
+        a,b=[sum(median(v) for v in col) for col in zip(*groups)]
+        result[label+"_pairs"]=sum(len(x) for x,_ in groups)
+        result[label+"_saved_pct"]=100*(1-b/a)
+    assert result["base_first_pairs"]+result["trial_first_pairs"]==len(rows)*9
+    return result
 
 
 def stats(rows,draws):
@@ -72,7 +89,7 @@ def stats(rows,draws):
                 p025=percentile(.025),p50=percentile(.5),p975=percentile(.975),
                 omit_min=min(omitted,default=None),omit_max=max(omitted,default=None),
                 max_trial_increment=max(int(r["trial_increment_bytes"]) for r in rows),
-                max_workspace=max(int(r["workspace_bytes"]) for r in rows))
+                max_workspace=max(int(r["workspace_bytes"]) for r in rows),**order_check(rows))
 
 
 if __name__=="__main__":

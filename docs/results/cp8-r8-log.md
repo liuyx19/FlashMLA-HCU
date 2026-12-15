@@ -428,3 +428,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 
 - 1433994 使用发布版 F 的独立副本 build/r8postpone，应用 [postpone.patch](../../experiments/cp8_fusion/r8/postpone.patch)。保留分配器缓存，首例预热 8 次，其余 3 次，每例计 7 次，ablate.sbatch postpone on off。将单请求 CSA Full 的状态检查、重算和发布推迟到后端第一次取索引之前，要求同一层、同一批次和同一流，forward 结束时核实无挂起的索引。两份缓冲仍在本次 forward 内使用。
 - 根据 1429399 的输出核对五字段总字节数。T=4096 每卡 18907136 字节，其中 Full 改写的物理和逻辑索引为 16777216 字节。复制消除仅为接口方案，未计入收益。
+
+- 1433965 是 1432880 的第 0 片，8 例 SWA 数据已收齐。stability.py 增加按实际先后顺序分组的统计。正式 warm 和 clean 共 1152 对，分别以逐卡 JSON 和逐轮表复算 200 次重采样，cmp 逐字节一致。保留缓存先跑 R7 的 264 对降 11.54%，先跑候选的 312 对降 11.72%。
