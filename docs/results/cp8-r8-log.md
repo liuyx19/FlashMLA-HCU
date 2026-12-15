@@ -10,7 +10,7 @@
 
 ```bash
 git status -sb
-sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
+sacct -j 1433203,1432876,1432880,1433511,1433871,1433908,1433994,1434040,1434054,1434094,1434126 -X -n -P -o JobID,JobIDRaw,State,NodeList,Elapsed
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --save docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/accept.py $RAW_IDS --mode warm --verify docs/results/cp8-r8-warm.csv
 python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp8-r8-ab-delay.csv
@@ -434,3 +434,6 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 1434040 使用与 F 等价的显式开关，TEST=diagnostic8、TRACE=device、ALIGN=1，首例 5 次预热，其他 3 次，单独采集 32768 L0、524288 L2、32768 L3、524288 L24 的八卡时间线。1434054 使用 bench.sbatch counters F，指定先前通过双复制校准的 a02r1n12。4096×65536 校验集合、4096 列采样、16384 列切分，pmc.py JOB CSV --split 收取。旧的 1431932 用修改后的脚本复算文件不变。
 
 - 1433994 尚在等待时复查 a6_live_gate.finish，发现该函数在模型调用后端 Attention 之前会以 core.sparse_page_indices 生成映射。因此修订 postpone.patch，让广播保持原位，映射在索引发布后立即执行。cp8_r8_prefetch.py 的 SHA256 必须是 8e132939f20f96ff26dfd837f3d4e578885de1a1c49edf352cac54e241feb1fe。前版没有运行。
+
+- 1434054 因指定节点长时间排队，放宽了可选节点。在 a02r4n08 上两次 512 MiB 复制计数为读 8.31、6.56 KiB，写均为 256 MiB。1434094 在 a02r1n09 上为读 6.13、8.13 KiB，写约 256 MiB。两项的三次集合检查均通过，计数均整组弃用。1434126 在先前通过校准的 a02r1n12 上重新申请一张卡。
+- 1433965、1434032、1434033 分别为 8 例原始基线 SWA、Full、Reuse，各有 64 份逐卡记录，有限性和状态通过。L24 实际形状按 T=1、3、16 划分，正式 warm 在三个子集的降幅分别为 20.44%、16.93%、28.49%。
