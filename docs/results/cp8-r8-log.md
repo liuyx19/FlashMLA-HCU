@@ -211,3 +211,9 @@
 - [1431046](cp8-r8-cfine.csv) B 加 LT=3072 STABLE=1 EMIT=8 SAMPLE=fine SPREAD=1 SWA=early，8 例 188.063 → 169.417 ms，53/56 轮胜。五例长 Full 154.139 → 137.231 ms，降低 10.97%，35/35 胜，所有 rank 命中，单卡最多 5 行原始顺序修复。C 的 recipe 采用直接编译 EMIT=live，保留分散采样与提前 SWA。未打开 TIE。
 - 1431328 在 400e64b 加 late.patch，先让独立流等待写入完成，移至全量选择提交后发起 A6 备用页广播，SWA 顺序不变。CP8_R8_STAGE=r8late CP8_R8_DELAY=extra 及 C 的独立配置。
 - [1431355](cp8-r8-grid.csv) 单卡 spread grid，五形状各 12 种 CTA 遍历顺序，order 低位为查询连续分组，其余高位是连续 K 块数。整组最优比原顺序快 0.09% 至 0.50%，不采用。
+
+### 隔离的页布局试验
+
+- [1431073](cp8-r8-ab-swa.csv) 同节点 f13r4n11，同一轮作业内各自 R7 交替对照。提前 SWA 开关的两组候选耗时 140.786 → 136.888 ms，R7 也从 155.579 降到 152.274 ms，扣除 R7 漂移后五例收益合计 0.594 ms，保留在 C。
+- [1431437](cp8-r8-gather.csv) 单卡 gather.hip 连续页、乱序页和重复槽位、页长 64/128、槽位 INT32/INT64、越界标志注入，共 80 点。最长 INT64 双布局平均 0.263 → 0.071 ms。八卡 1431497 使用 c88c817 加 read.patch，C 的独立开关加 CP8_R8_STAGE=r8read CP8_R8_READ=1。
+- [1431478](cp8-r8-meta.csv) metadata.py 48 组，单请求查询为空、负页、非连续页表和有效段。1431508 使用 c88c817 加 meta.patch，C 加 CP8_R8_STAGE=r8meta CP8_R8_META=1。隔离重建在 build/r8NAME/s4b-attention-8rank 下复制同提交的 python、src、chain_source，build/r8NAME/build 软链指向 ..，补丁相对 build/r8NAME 用 patch -p1。测试期间正式主目录保持 C，1431404 八个分片等候。
