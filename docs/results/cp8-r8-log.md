@@ -483,3 +483,5 @@ python3 experiments/cp8_fusion/r8/ablate.py 1431615 CP8_R8_DELAY docs/results/cp
 - 1434501 使用 rows.py、tail_ranks.py 分别复算[逐行](cp8-r8-rowsG.csv)和[逐卡](cp8-r8-tail-ranksG.csv)。六例 1152 次逐卡正式回放中，有效行与快照不同 575 → 578 次，补齐行 912 → 1008 次。warm 的两个有效行异常位置均在 R7 同卡复现。相对本版首轮有效行输出改变 803 → 930 次，所选 KV 内容不变，原生 Attention 自身存在波动。
 
 - 1434504 通过 aligned.table 导出 [G 的 32 条逐卡记录](cp8-r8-aligned-G-cost.csv) 与[通信明细](cp8-r8-aligned-G-collectives.csv)。最长 Full 主机发射中位数 84，单次回读 8 B。插桩使该例通信区间增至 251.61 ms，不作净耗时。
+
+- [1434505 独立 G](cp8-r8-standaloneG.csv) 六例使用 independent.py 1434505 加 --single 检查。48 份逐卡记录、208 次调用和 96 次状态核验，按库名对主测所有已载入库汇总，独立运行记录的 22 个库哈希均一致。选项只差 CP8_R8_TEST 的配对标签。
