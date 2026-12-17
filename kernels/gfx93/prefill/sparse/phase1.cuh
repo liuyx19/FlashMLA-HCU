@@ -2240,6 +2240,20 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     int wave_id = 0;
     while (true) {
         int s_q_idx = block_y;
+        if constexpr (!PERSIST_LOCKSTEP && WIDE) {
+            const int fw = __builtin_amdgcn_readfirstlane(params.s_q / 240);
+            const int full_q = __builtin_amdgcn_readfirstlane(fw * 240);
+            if (params.s_kv > 120000 && fw >= 2 && block_y < full_q) {
+                constexpr int strip = 24;
+                const int w_id = block_y / 240;
+                const int slot = block_y - w_id * 240;
+                const int strip_id = slot / strip;
+                const int in_strip = slot - strip_id * strip;
+                s_q_idx = __builtin_amdgcn_readfirstlane(
+                    (strip_id * fw + w_id) * strip + in_strip);
+            }
+            // Gate deferred to right before first KV load to overlap radix sort + Q loads!
+        }
         if constexpr (PERSIST_LOCKSTEP) {
             // Own the same slot in each wave, including an incomplete tail.
             if (wave_id >= full_waves && block_y >= rem_q) break;
@@ -2345,29 +2359,36 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         sHist[tidx] = 0u;
         sHist[tidx + 256] = 0u;
 
-        // Overlap gIndices loads with sHist zero-init and first __syncthreads()
+        // Overlap gIndices loads (slc=true L2 bypass!) with sHist zero-init and first __syncthreads()
+        PtrWrapper glob_ptr_idx;
+        *(uint64_t*)&glob_ptr_idx = reinterpret_cast<uint64_t>(gIndices);
+        glob_ptr_idx.latter |= 0x40000000;
+        uint32x4_t global_addr_idx = {glob_ptr_idx.former, glob_ptr_idx.latter, static_cast<uint32_t>(eff_topk * 4), 0x00020000};
         int local_idx[3];
         #pragma unroll
         for (int p = 0; p < 3; ++p) {
             const int pos = tidx + (p << 8);
-            local_idx[p] = (pos < eff_topk) ? __ldg(gIndices + pos) : -1;
+            local_idx[p] = (pos < eff_topk)
+                ? static_cast<int>(__builtin_amdgcn_buffer_load_dword(global_addr_idx, 0, pos << 2, false, true))
+                : -1;
         }
         __syncthreads();
 
-        const int kv_bits = (params.s_kv > 1) ? (32 - __clz(params.s_kv - 1)) : 1;
-        const int shift = (kv_bits > 9) ? (kv_bits - 9) : 0;
+        const int kv_bits = __builtin_amdgcn_readfirstlane((params.s_kv > 1) ? (32 - __clz(params.s_kv - 1)) : 1);
+        const int shift = __builtin_amdgcn_readfirstlane((kv_bits > 9) ? (kv_bits - 9) : 0);
+        const int bkt_mode = __builtin_amdgcn_readfirstlane(
+            (params.s_kv > 220000 || (params.s_kv > 65536 && params.s_kv <= 120000)) ? 2 : ((params.s_kv > 16384 && params.s_kv <= 65536) ? 1 : 0));
 
         int local_bkt[3];
         #pragma unroll
         for (int p = 0; p < 3; ++p) {
             int raw = local_idx[p];
             if (raw >= 0 && raw < params.s_kv) {
-                // Large tables mix sliding-window hits into the sparse scan.
-                // Use the high nine bits of a multiplicative hash only for
-                // bucketing. The original KV row stays in local_idx.
-                const int b = (params.s_kv > 65536)
-                    ? static_cast<int>((static_cast<uint32_t>(raw) * 0x9e3779b9u) >> 23)
-                    : (raw >> shift);
+                const int b = (bkt_mode == 2)
+                    ? static_cast<int>((static_cast<uint32_t>(raw >> 3) * 0x9e3779b9u) >> 23)
+                    : ((bkt_mode == 1)
+                        ? static_cast<int>((static_cast<uint32_t>(raw) * 0x9e3779b9u) >> 23)
+                        : (raw >> shift));
                 local_bkt[p] = b;
                 atomicAdd(&sHist[b], 1u);
             } else {
@@ -2400,7 +2421,7 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         __syncthreads();
 
         // Adaptive serpentine wave traversal for s_kv <= 100K (reuse hot tail buckets left in 8 MB L2)
-        const int rev_wave = PERSIST_LOCKSTEP
+        const int rev_wave = (PERSIST_LOCKSTEP || WIDE)
             ? 0
             : __builtin_amdgcn_readfirstlane((params.s_kv <= 100000) && (((s_q_idx / 240) & 1) != 0));
         #pragma unroll
@@ -2432,11 +2453,15 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         const int phys_r_init = lane_idx >> 2;
         const int logical_r_init = phys_r_init ^ ((phys_r_init >> 2) & 1);
         const int lane_q = lane_idx & 3;
+        PtrWrapper glob_ptr_idx;
+        *(uint64_t*)&glob_ptr_idx = reinterpret_cast<uint64_t>(gIndices);
+        glob_ptr_idx.latter |= 0x40000000;
+        uint32x4_t global_addr_idx = {glob_ptr_idx.former, glob_ptr_idx.latter, static_cast<uint32_t>(eff_topk * 4), 0x00020000};
         #pragma unroll
         for (int m = 0; m < 2; ++m) {
             int pos = ((m * 4 + lane_q) << 4) + logical_r_init;
             if (pos < eff_topk) {
-                int raw = __ldg(gIndices + pos);
+                int raw = static_cast<int>(__builtin_amdgcn_buffer_load_dword(global_addr_idx, 0, pos << 2, false, true));
                 my_idx[m] = (raw >= 0 && raw < params.s_kv) ? raw : params.s_kv;
             } else {
                 my_idx[m] = params.s_kv;
@@ -2503,12 +2528,13 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
 #endif
     };
 
-    auto pack_bf16_pair = [](float a, float b) -> uint32_t {
+    const uint32_t kBf16Round = __builtin_amdgcn_readfirstlane(0x8000u);
+    auto pack_bf16_pair = [kBf16Round](float a, float b) -> uint32_t {
         uint32_t ua = reinterpret_cast<uint32_t const &>(a);
         uint32_t ub = reinterpret_cast<uint32_t const &>(b);
         #if FLASH_MLA_BF16_TYPE == 1
-        ua += 0x8000u;
-        ub += 0x8000u;
+        ua += kBf16Round;
+        ub += kBf16Round;
         #endif
         return __builtin_amdgcn_perm(ub, ua, 0x07060302u);
     };
@@ -2528,8 +2554,26 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         else                 return __builtin_amdgcn_mov_dpp(src_val, 0xFF, 0xf, 0xf, true);
     };
 
+    if constexpr (!PERSIST_LOCKSTEP && WIDE) {
+        const int fw = __builtin_amdgcn_readfirstlane(params.s_q / 240);
+        const int w_id = __builtin_amdgcn_readfirstlane(block_y / 240);
+        if (w_id > 0 && w_id < fw) {
+            if (threadIdx.x == 0) {
+                const uint32_t slack = (params.s_kv > 220000) ? 0u : 0u;
+                const int mpoll = (params.s_kv > 220000) ? 768 : 640;
+                const uint32_t goal = static_cast<uint32_t>(w_id * 240) - slack;
+                #pragma unroll 1
+                for (int poll = 0; poll < mpoll; ++poll) {
+                    if (load_coherent_u32(&g_prefill_progress) >= goal) break;
+                    __builtin_amdgcn_s_sleep(1);
+                }
+            }
+            __syncthreads();
+        }
+    }
     int cur_quad = my_idx[0];
     int cur_kv_row = (num_topk_blocks > 0) ? __builtin_amdgcn_mov_dpp(cur_quad, 0x00, 0xf, 0xf, true) : params.s_kv;
+    cur_quad = __builtin_amdgcn_mov_dpp(cur_quad, 0x39, 0xf, 0xf, true);
     if (num_topk_blocks > 0) {
         issue_kv_reg.template operator()<0>(cur_kv_row);
     }
@@ -2552,9 +2596,11 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         issue_kv_reg.template operator()<1>(cur_kv_row);
     }
 
+    typedef float v2f __attribute__((ext_vector_type(2)));
     float row_max = -INFINITY;
     float row_max_soft = -INFINITY;
-    float row_sum = 0.0f;
+    float row_max_scaled = 0.0f;
+    v2f row_sum2 = {0.0f, 0.0f};
     // Keep the reciprocal in the query body; a loop-invariant VGPR can spill across persistent waves.
     float scale_for_threshold = params.sm_scale;
     if constexpr (PERSIST_LOCKSTEP) asm volatile("" : "+s"(scale_for_threshold));
@@ -2621,33 +2667,25 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         if (has_next) {
             const int next_b = block_idx + 1;
             if constexpr (!SORT_INDICES) {
-                const int q_next = next_b & 3;
-                if (q_next == 0) cur_quad = my_idx[1];
-                cur_kv_row = quad_bcast_i32(cur_quad, q_next);
-            } else if (!PIPELINE && next_b >= 24) {
-                const int pr = lane_idx >> 2;
-                const int row = pr ^ ((pr >> 2) & 1);
-                auto* hi = reinterpret_cast<__attribute__((address_space(3))) int*>(smem_base_u32 + 20480);
-                cur_kv_row = hi[((next_b - 24) << 4) + row];
+                if ((next_b & 3) == 0) cur_quad = my_idx[1];
+                cur_kv_row = __builtin_amdgcn_mov_dpp(cur_quad, 0x00, 0xf, 0xf, true);
+                cur_quad = __builtin_amdgcn_mov_dpp(cur_quad, 0x39, 0xf, 0xf, true);
             } else {
-                // A quad keeps four consecutive tile indices. Refill the
-                // upper range once per four tiles, just like the VGPR prefix.
-                const int q_next = next_b & 3;
-                if (q_next == 0) {
-                    const int grp = next_b >> 2;
-                    if      (grp == 1) cur_quad = my_idx[1];
-                    else if (grp == 2) cur_quad = my_idx[2];
-                    else if (grp == 3) cur_quad = my_idx[3];
-                    else if (grp == 4) cur_quad = my_idx[4];
-                    else if (!PIPELINE || grp == 5) cur_quad = my_idx[5];
-                    else {
+                if ((next_b & 3) == 0) {
+                    cur_quad  = my_idx[1];
+                    my_idx[1] = my_idx[2];
+                    my_idx[2] = my_idx[3];
+                    my_idx[3] = my_idx[4];
+                    my_idx[4] = my_idx[5];
+                    if (next_b <= 16) {
                         const int pr = lane_idx >> 2;
                         const int row = pr ^ ((pr >> 2) & 1);
                         auto* hi = reinterpret_cast<__attribute__((address_space(3))) int*>(smem_base_u32 + 20480);
-                        cur_quad = hi[((next_b - 24 + (lane_idx & 3)) << 4) + row];
+                        my_idx[5] = hi[((next_b - 4 + (lane_idx & 3)) << 4) + row];
                     }
                 }
-                cur_kv_row = quad_bcast_i32(cur_quad, q_next);
+                cur_kv_row = __builtin_amdgcn_mov_dpp(cur_quad, 0x00, 0xf, 0xf, true);
+                cur_quad = __builtin_amdgcn_mov_dpp(cur_quad, 0x39, 0xf, 0xf, true);
             }
         }
 
@@ -2684,10 +2722,10 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
             accs0 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[0][6].data_64[1], ka.data_64[1], accs0);
             accs1 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[1][6].data_64[1], ka.data_64[1], accs1);
 
-            accs0 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[0][7].data_64[0], kb.data_64[0], accs0);
             accs1 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[1][7].data_64[0], kb.data_64[0], accs1);
-            accs0 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[0][7].data_64[1], kb.data_64[1], accs0);
+            accs0 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[0][7].data_64[0], kb.data_64[0], accs0);
             accs1 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[1][7].data_64[1], kb.data_64[1], accs1);
+            accs0 = __builtin_amdgcn_mmac_f32_16x16x16bf16(q_reg[0][7].data_64[1], kb.data_64[1], accs0);
         }
 
         // SYMMETRIC single-peer S exchange
@@ -2741,16 +2779,20 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
         if constexpr (IS_FIRST) {
             row_max = local_max;
             row_max_soft = local_max;
-            row_sum = 0.0f;
+            row_max_scaled = SORT_INDICES ? (local_max * sl2) : ((local_max == -INFINITY) ? 0.0f : (local_max * sl2));
+            row_sum2 = {0.0f, 0.0f};
         } else if constexpr (SORT_INDICES) {
             row_max = fmaxf(row_max, local_max);
-            do_rescale = (__any((row_max - row_max_soft) > kRescaleThresRaw) != 0) ? 1u : 0u;
-            if (__builtin_expect(do_rescale != 0u, 0)) {
+            const uint64_t rmask = __ballot((row_max - row_max_soft) > kRescaleThresRaw);
+            do_rescale = (rmask != 0ULL) ? 1u : 0u;
+            if (__builtin_expect(rmask != 0ULL, 0)) {
                 float delta = (row_max_soft - row_max) * sl2;
                 asm volatile("" : "+v"(delta));
                 my_scale = __builtin_amdgcn_exp2f(delta);
                 row_max_soft = row_max;
-                row_sum *= my_scale;
+                row_max_scaled = row_max * sl2;
+                const v2f sv2 = {my_scale, my_scale};
+                row_sum2 *= sv2;
                 const v4f sv0 = {my_scale, my_scale, my_scale, my_scale};
                 #pragma unroll
                 for (int i = 0; i < 16; ++i) acco_f32[0][i] *= sv0;
@@ -2759,26 +2801,30 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
             row_max = fmaxf(row_max, local_max);
             bool prev_inf = (row_max_soft == -INFINITY);
             bool cur_val = (row_max != -INFINITY);
-            do_rescale = (__any(cur_val && (prev_inf || (row_max - row_max_soft) > kRescaleThresRaw)) != 0) ? 1u : 0u;
-            if (__builtin_expect(do_rescale != 0u, 0)) {
+            const uint64_t rmask = __ballot(cur_val && (prev_inf || (row_max - row_max_soft) > kRescaleThresRaw));
+            do_rescale = (rmask != 0ULL) ? 1u : 0u;
+            if (__builtin_expect(rmask != 0ULL, 0)) {
                 float cur_safe = (row_max == -INFINITY) ? 0.0f : row_max;
                 float delta = (row_max_soft - cur_safe) * sl2;
                 asm volatile("" : "+v"(delta));
                 my_scale = __builtin_amdgcn_exp2f(delta);
                 row_max_soft = row_max;
-                row_sum *= my_scale;
+                row_max_scaled = (row_max == -INFINITY) ? 0.0f : (row_max * sl2);
+                const v2f sv2 = {my_scale, my_scale};
+                row_sum2 *= sv2;
                 const v4f sv0 = {my_scale, my_scale, my_scale, my_scale};
                 #pragma unroll
                 for (int i = 0; i < 16; ++i) acco_f32[0][i] *= sv0;
             }
         }
 
-        const float max_scaled = SORT_INDICES ? (row_max_soft * sl2) : ((row_max_soft == -INFINITY) ? 0.0f : (row_max_soft * sl2));
+        const float max_scaled = row_max_scaled;
         float p0 = __builtin_amdgcn_exp2f(s_own[0] * sl2 - max_scaled);
         float p1 = __builtin_amdgcn_exp2f(s_own[1] * sl2 - max_scaled);
         float p2 = __builtin_amdgcn_exp2f(s_own[2] * sl2 - max_scaled);
         float p3 = __builtin_amdgcn_exp2f(s_own[3] * sl2 - max_scaled);
-        row_sum += (p0 + p1) + (p2 + p3);
+        row_sum2 += v2f{p0, p1};
+        row_sum2 += v2f{p2, p3};
 
         Bf16_storage_x4 p_own;
         p_own.data_u32[0] = pack_bf16_pair(p0, p1);
@@ -2796,6 +2842,11 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
                 if (lane_idx == 0) flag[144] = do_rescale;
             }
         }
+        // Overlap OWN PV MMACs with own_u64/own_f32 LDS writes before Barrier 4!
+        if constexpr (PIPELINE) {
+            acco_f32[0][0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64, v0.data_64[0], acco_f32[0][0]);
+            acco_f32[0][1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64, v0.data_64[1], acco_f32[0][1]);
+        }
         // Barrier 4: peer's P + scale visible in peer_slot!
         __builtin_amdgcn_sched_barrier(0);
         asm volatile("s_waitcnt lgkmcnt(0)\n\t s_barrier\n\t" ::: "memory");
@@ -2812,24 +2863,35 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
                 do_rescale = __builtin_amdgcn_readfirstlane(flag[144]);
             }
             const float s1 = (PIPELINE || do_rescale) ? peer_f32[128 + (lane_idx & 15)] : 1.0f;
-            if (__builtin_expect(PIPELINE ? __any(s1 != 1.0f) : do_rescale, 0)) {
+            if constexpr (PIPELINE) {
+                acco_f32[0][2] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64, v1.data_64[0], acco_f32[0][2]);
+                acco_f32[0][3] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64, v1.data_64[1], acco_f32[0][3]);
+            }
+            if (__builtin_expect(PIPELINE ? (__ballot(s1 != 1.0f) != 0ULL) : (do_rescale != 0u), 0)) {
                 const v4f sv1 = {s1, s1, s1, s1};
                 #pragma unroll
                 for (int i = 0; i < 16; ++i) acco_f32[1][i] *= sv1;
             }
+        } else if constexpr (PIPELINE) {
+            acco_f32[0][2] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64, v1.data_64[0], acco_f32[0][2]);
+            acco_f32[0][3] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64, v1.data_64[1], acco_f32[0][3]);
         }
 
         if constexpr (!PIPELINE) read_first_v();
         // PV Panel 0 (Half 0: 4 ds_read_m32x16f16_alt -> 16 MMACs!)
         {
-            acco_f32[0][0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v0.data_64[0], acco_f32[0][0]);
-            acco_f32[0][1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v0.data_64[1], acco_f32[0][1]);
+            if constexpr (!PIPELINE) {
+                acco_f32[0][0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v0.data_64[0], acco_f32[0][0]);
+                acco_f32[0][1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v0.data_64[1], acco_f32[0][1]);
+            }
             acco_f32[1][0] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v0.data_64[0], acco_f32[1][0]);
             acco_f32[1][1] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v0.data_64[1], acco_f32[1][1]);
 
             v0.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(v_panel, 2048);
-            acco_f32[0][2] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[0], acco_f32[0][2]);
-            acco_f32[0][3] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[1], acco_f32[0][3]);
+            if constexpr (!PIPELINE) {
+                acco_f32[0][2] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[0], acco_f32[0][2]);
+                acco_f32[0][3] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[1], acco_f32[0][3]);
+            }
             acco_f32[1][2] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v1.data_64[0], acco_f32[1][2]);
             acco_f32[1][3] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v1.data_64[1], acco_f32[1][3]);
 
@@ -2849,18 +2911,16 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
             acco_f32[1][4] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v0.data_64[0], acco_f32[1][4]);
             acco_f32[1][5] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v0.data_64[1], acco_f32[1][5]);
 
-            acco_f32[0][6] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[0], acco_f32[0][6]);
-            acco_f32[0][7] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[1], acco_f32[0][7]);
-            acco_f32[1][6] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v1.data_64[0], acco_f32[1][6]);
-            acco_f32[1][7] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v1.data_64[1], acco_f32[1][7]);
-        }
-
-        // PV Panel 1 (Half 1: 4 ds_read_m32x16f16_alt -> 16 MMACs!)
-        {
             auto* lds_p = reinterpret_cast<__attribute__((address_space(3))) __fp16*>(pv_ptr_p0);
             Bf16_storage va, vb;
             va.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, 4096);
             vb.data_128 = __builtin_amdgcn_ds_read_m32x16f16_alt(lds_p, 5120);
+            acco_f32[0][6] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[0], acco_f32[0][6]);
+            acco_f32[0][7] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  v1.data_64[1], acco_f32[0][7]);
+            acco_f32[1][6] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v1.data_64[0], acco_f32[1][6]);
+            acco_f32[1][7] = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, v1.data_64[1], acco_f32[1][7]);
+
+        // PV Panel 1 (Half 1: 4 ds_read_m32x16f16_alt -> 16 MMACs!)
             acco_f32[0][8]  = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  va.data_64[0], acco_f32[0][8]);
             acco_f32[0][9]  = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_own.data_64,  va.data_64[1], acco_f32[0][9]);
             acco_f32[1][8]  = __builtin_amdgcn_mmac_f32_16x16x16bf16(p_peer.data_64, va.data_64[0], acco_f32[1][8]);
@@ -2918,7 +2978,7 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
 
     const int t_epi = lane_idx & 15;
     const int g_epi = lane_idx >> 4;
-    float sum = row_sum;
+    float sum = row_sum2[0] + row_sum2[1];
     sum += shfl_xor16_f32(sum);
     sum += __shfl_xor(sum, 32);
     const bool bad = (sum == 0.0f || sum != sum);
@@ -2941,8 +3001,14 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
 
     auto* own_f32 = reinterpret_cast<__attribute__((address_space(3))) float*>(own_slot_u32);
     if (g_epi == 0) {
-        gLSE[own_row] = lse_val;
-        gMax_logits[own_row] = (valid_count == 0 || row_max == -INFINITY) ? -INFINITY : (row_max * params.sm_scale);
+        const float max_val = (valid_count == 0 || row_max == -INFINITY) ? -INFINITY : (row_max * params.sm_scale);
+        float* p_lse = gLSE + own_row;
+        float* p_max = gMax_logits + own_row;
+        asm volatile(
+            "global_store_dword %0, %1, off slc\n\t"
+            "global_store_dword %2, %3, off slc\n\t"
+            :: "v"(p_lse), "v"(lse_val), "v"(p_max), "v"(max_val) : "memory"
+        );
         own_f32[128 + t_epi] = total_scale;
     }
     {
@@ -3004,6 +3070,15 @@ __device__ void KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, S
     store_mi.template operator()<1>(peer_row_base);
         } // end query body
         if constexpr (!PERSIST_LOCKSTEP) {
+            if constexpr (WIDE) {
+                __syncthreads();
+                if (threadIdx.x == 0) {
+                    const uint32_t done = atomicAdd(&g_prefill_progress, 1u) + 1u;
+                    if (done == static_cast<uint32_t>(params.s_q)) {
+                        atomicSub(&g_prefill_progress, static_cast<uint32_t>(params.s_q));
+                    }
+                }
+            }
             break;
         } else {
             // Limit the lead of early CTAs. An overlapping invocation may
@@ -3050,15 +3125,9 @@ static void run_h64_fast_path(const SparseAttnFwdParams& params) {
             if (params.topk <= 128) {
                 KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, false, false>::run(params);
             } else if (params.s_kv > 120000 && params.s_q > 240) {
-                if (params.s_kv > 220000) {
-                    KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, true, true, true>::run(params);
-                } else {
-                    KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, true>::run(params);
-                }
-            } else if (params.s_kv > 220000) {
-                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, false, false>::run(params);
+                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, false, true, true>::run(params);
             } else {
-                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, false>::run(params);
+                KernelTemplate_2x2_SinglePass<HAVE_TOPK_LENGTH, USE_ATTN_SINK, true, false, true, false>::run(params);
             }
             return;
         }
